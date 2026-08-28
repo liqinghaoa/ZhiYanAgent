@@ -1,186 +1,110 @@
-你正在继续实施挑战杯项目“智研工坊”的自建 `AG00_Zhiyan_Main` 系统。
+请完成且只完成 **P4-3：受控真实 AG01 集成验证**。
 
-当前阶段：**P0-3：冻结本地安全配置与运行基线**。
-已完成并验收：P0-2 的 AG01 真实 API Gate 已通过；真实调用返回 `need_user_input`，说明 API/响应合同通路正常，但尚未验证完整业务产物和 `memory_updates`。
+## 目标
 
-本阶段不得实现 FastAPI 路由、数据库模型、ProjectMemory、页面、Docker 镜像或 AG02—AG04。只完成安全配置、配置加载、运行前检查与自动化测试。
+使用 P4-1 的请求构造服务和 P4-2 的 `XingchenAg01Client`，通过本机已存在且被 Git 忽略的 `.env`，执行**一次**真实、非敏感的 AG01 调用。
 
-## 必须遵守的约束
+验证新适配器能否获得并严格校验公共 `AgentResponse`。本轮不接入 FastAPI、不写 ProjectMemory、不写 `pending_updates`、不写 `agent_traces`。
 
-先完整读取并遵守：
+## 约束
 
-* `00_智研工坊统一项目背景与协作规范.md`
-* `05_智研工坊Agent接口与项目数据结构.md`
-* `01_李庆浩_主Agent研究洞察与项目知识沉淀任务提示词.md`
-* 已有 `docs/evidence/ag01_api_gate_result.md`
-* 现有 `.gitignore`、`.env.example`、`pyproject.toml`
-* 已验证的 `scripts/ag01_api_gate.py`
+1. 先读取公共合同第 13、14、28、33、35 节，以及现有 `scripts/ag01_api_gate.py`、P4-1、P4-2 实现。
+2. `.env` 仅允许被配置模块读取；不得打印、修改、复制或提交 `.env`。
+3. 不得输出 Key、Secret、Authorization、Flow ID、完整端点、原始请求、原始响应或完整 `response_json`。
+4. 本轮只允许一条真实正向请求；不做真实负向请求，不修改 Flow ID。
+5. 不使用真实患者、学生、联系方式、未脱敏资料或上传文件。
+6. 默认 pytest 不得触发真实网络；真实调用必须要求显式 `--real` 参数。
+7. 真实失败必须如实报告，不得以 HTTP 200、Mock 通过或旧 P0 Gate 代替本轮成功。
+8. 不执行 Git commit。
 
-公共接口合同不可修改。真实密钥不得进入代码、Git、终端输出、测试报告、日志、截图或文档。
+## 实现
 
-项目根目录：
-
-```text
-E:\projects\tiaozhanbei\ZhiYanAgent
-```
-
-运行环境：
+建议新增：
 
 ```text
-conda 环境：zhiyan_agent
+scripts/ag01_real_integration.py
+docs/evidence/p4_03_real_ag01_integration.md
 ```
 
-## 本阶段目标
+脚本必须：
 
-建立唯一的本地配置来源，使以下组件后续使用同一套环境变量：
+* 仅在命令含 `--real` 时允许网络调用，否则安全退出；
+* 通过现有 Settings 加载本机 `.env`；
+* 使用 P4-1 的 `prepare_ag01_request(...)` 构造请求，使用 P4-2 适配器发送；
+* 不自行复制或重写 Xingchen 请求协议；
+* 使用固定、非敏感、无文件的测试输入，例如：
 
-* AG01 API Gate 脚本；
-* 后续 FastAPI 服务；
-* 后续 Docker Compose 容器。
+  * 研究主题：`小样本腹部 MRI 骨骼肌分割方法研究`
+  * 研究背景：`项目使用已脱敏的研究样例，拟比较多序列信息对骨骼肌分割稳定性的影响，并需要梳理研究空白与候选创新。`
+  * 目标：`形成可验证的研究问题与候选创新方向`
+  * 约束：`["仅使用脱敏项目材料", "关键结论需要证据支持"]`
+  * `input_files=[]`
+* 构造一个仅在内存中的测试项目上下文，使用新生成的 `PRJ-`、`REQ-`、`TRC-`；不连接数据库；
+* 调用一次后只输出脱敏摘要 JSON，至少含：
 
-真实密钥仅保存于项目根目录 `.env` 或部署环境变量；`.env.example` 只保留变量名与安全的非敏感默认值。
-
-## 需要完成的工作
-
-### 1. 审计并修正 Git 忽略规则
-
-检查 `.gitignore`，确保至少忽略：
-
-```gitignore
-.env
-.env.*
-!.env.example
-
-data/*.db
-data/*.sqlite
-data/*.sqlite3
-data/raw_api_responses/
-data/uploads/*
-!data/uploads/.gitkeep
-
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.coverage
-htmlcov/
-
-.idea/
-.vscode/
-.DS_Store
-Thumbs.db
-
-api_inform.md
-*.pem
-*.key
+```json
+{
+  "event": "p4_real_ag01_integration",
+  "mode": "real",
+  "call_state": "success|failed|blocked",
+  "contract_valid": true,
+  "response_status": "success|partial_success|need_user_input|...",
+  "failure_code": null,
+  "response_id_prefix_valid": true,
+  "request_trace_project_correlated": true,
+  "artifacts_count": 0,
+  "memory_updates_count": 0,
+  "warnings_count": 0,
+  "errors_count": 0
+}
 ```
 
-规则要求：
+不得输出摘要正文、ID 全值、响应内容或外层 API 数据。
 
-* 不得用宽泛规则忽略 `docs/evidence/`、`scripts/`、`tests/` 或 `app/`；
-* `api_inform.md` 即使误放进项目根目录，也必须被 Git 忽略；
-* 不删除项目已有的合理忽略规则。
+## 判定规则
 
-### 2. 冻结 `.env.example`
+* 适配器返回合法、关联字段一致的 `AgentResponse`：
+  `transport_and_contract_pass=true`。
+* `status="success"` 或 `partial_success`：
+  `workflow_output_pass=true`。
+* `status="need_user_input"`：
+  `transport_and_contract_pass=true`，但 `workflow_output_pass=false`；报告 AG01 仍要求补充的字段，不伪装为洞察成功。
+* `blocked`、`E301`、`E302`、`E102` 或其他失败：
+  如实记录安全摘要；本轮不通过。
+* 无论结果如何，项目版本、对象、待确认更新和 Trace 表均不得变化。
 
-读取 `scripts/ag01_api_gate.py` 和官方 Demo 的实际配置读取方式，确定 AG01 调用所需的**真实环境变量名称**。不得猜测或额外发明鉴权字段。
+## 文档与验证
 
-更新 `.env.example`：
+`docs/evidence/p4_03_real_ag01_integration.md` 只能记录：
 
-* 保留 `APP_ENV=dev`、`LOG_LEVEL=INFO`；
-* 保留 SQLite 的非敏感 URL，例如 `DATABASE_URL=sqlite:///data/zhiyan.db`；
-* 写入 AG01 实际需要的 API Base、API Key、API Secret、Flow ID、超时等变量名；
-* 密钥和 Flow ID 的值必须为空；
-* 非敏感超时可保留当前实际使用的安全默认值；
-* 明确注释：真实 `.env` 仅在本机或服务器保存，绝不提交 Git；
-* AG02—AG04 可以只保留空变量名，不实现调用；
-* 星火 Router 尚未真实验证时，不得伪造其可用配置；如预留变量，必须标注 `待 API Gate 验证`。
+* 本轮真实调用次数：`1`；
+* 是否加载到必需配置（仅布尔值）；
+* 脱敏摘要字段；
+* 是否通过传输与合同校验；
+* 是否达到工作流输出成功；
+* 不包含任何密钥、端点、Flow ID、完整 ID、原始请求或响应。
 
-### 3. 创建统一配置加载模块
-
-创建：
-
-```text
-app/core/__init__.py
-app/core/config.py
-```
-
-使用 `pydantic-settings` 实现最小 `Settings`。
-
-要求：
-
-* 从项目根目录 `.env` 加载；
-* 允许部署环境变量覆盖 `.env`；
-* 配置项类型明确：字符串、整数、`Literal["dev", "release"]` 等；
-* 必填项仅限应用正常启动所需的本地安全配置；
-* AG01 真实调用必需的密钥与 `flow_id` 不能给虚假默认值；
-* 不在模块导入时打印配置；
-* 不提供任何会暴露密钥的 `dict()`、`repr()`、日志输出或调试函数；
-* 仅允许安全显示以下配置摘要：`APP_ENV`、`LOG_LEVEL`、数据库 URL 是否存在、AG01 的 Base 是否已配置、Key/Secret/Flow ID 是否已配置、超时值；
-* 使用缓存式 `get_settings()`，避免每次请求重新读取文件；
-* 不创建真实 `.env`，更不写入、复制或迁移真实密钥。
-
-### 4. 让 Gate 脚本复用统一配置
-
-在不改变已通过的官方调用流程、鉴权逻辑、请求格式和响应校验逻辑的前提下，修改 `scripts/ag01_api_gate.py`：
-
-* 从 `app.core.config` 获取配置；
-* 不再读取 `docs/api_inform.md`；
-* 不再依赖人工在 PowerShell 当前进程中临时设置环境变量；
-* 如果 `.env` 缺失，或 AG01 必需配置缺失，脚本应明确失败并给出“缺少变量名”，但绝不输出变量值；
-* `--negative` 行为保持：只在内存中替换无效 `flow_id`，不修改 `.env`；
-* 不降低或删除现有的响应合同校验与脱敏输出。
-
-注意：用户将自行把已经确认有效的 AG01 配置填入本机 `.env`。你不得要求其粘贴密钥，也不得读取或回显 `.env` 内容。
-
-### 5. 增加不依赖真实密钥的单元测试
-
-创建：
-
-```text
-tests/unit/test_config.py
-```
-
-测试内容：
-
-* 可从临时环境变量加载测试配置；
-* 环境变量优先级高于 `.env`；
-* `APP_ENV` 的非法枚举值会被拒绝；
-* AG01 Key、Secret、Flow ID 缺失时，安全检查可准确列出**变量名**；
-* 安全摘要不包含任意测试密钥值；
-* 测试不访问网络、不调用 AG01、不读取真实 `.env`。
-
-如有必要，可新增专门的安全配置校验函数，但不得把业务逻辑放入其中。
-
-### 6. 运行验证
-
-在 `zhiyan_agent` 环境依次执行：
+先运行离线回归：
 
 ```powershell
-python -m pytest tests/unit/test_config.py -q
-python scripts/ag01_api_gate.py
-python scripts/ag01_api_gate.py --negative
-git check-ignore -v --no-index .env api_inform.md data\raw_api_responses\example.json
-git status --short
+python -m pytest -q
+git diff --check
 ```
 
-如果用户尚未填入 `.env`，前两条 API Gate 命令可以受控失败；此时必须清楚区分：
+再且仅再运行一次：
 
-* 配置完整时的真实 API Gate 结果；
-* 配置缺失导致的本地启动前阻断。
+```powershell
+python scripts/ag01_real_integration.py --real
+```
 
-不得用 Mock 成功代替真实 API 结果。
+完成后报告：
 
-## 需要提交给用户的结果
+1. 创建/修改文件；
+2. 真实调用次数；
+3. 脱敏终端摘要；
+4. `transport_and_contract_pass` 与 `workflow_output_pass` 的分别结果；
+5. 全量测试、`git diff --check`、Git 状态；
+6. 明确说明未写数据库、Trace、ProjectMemory 或待确认更新；
+7. P4-3 是否通过。
 
-最终回复必须包含：
-
-1. 创建或修改的文件清单；
-2. `.env.example` 中固定的变量名列表（只列名称，绝不列值）；
-3. 单元测试结果；
-4. 安全配置检查结果；
-5. AG01 Gate 脚本是否仍保持通过，或受控阻断的直接原因；
-6. `git check-ignore` 与 `git status --short` 结果；
-7. 明确确认：没有读取、显示、提交或写入任何真实密钥；
-8. P0-3 是否通过，以及是否可以进入 P0 的下一项。
-
-不要进行 Git commit；由用户确认后自行提交。
+不要执行 Git commit。
