@@ -1,0 +1,22 @@
+Metadata-Version: 2.4
+Name: zhiyan-agent
+Version: 0.1.0.dev0
+Summary: 智研工坊 AG00 自建编排与 ProjectMemory 系统
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: fastapi<1.0,>=0.115
+Requires-Dist: uvicorn[standard]<1.0,>=0.30
+Requires-Dist: pydantic<3.0,>=2.8
+Requires-Dist: pydantic-settings<3.0,>=2.4
+Requires-Dist: SQLAlchemy<3.0,>=2.0
+Requires-Dist: alembic<2.0,>=1.13
+Requires-Dist: httpx<1.0,>=0.27
+Requires-Dist: Jinja2<4.0,>=3.1
+Requires-Dist: python-multipart<1.0,>=0.0.9
+Provides-Extra: dev
+Requires-Dist: pytest<9.0,>=8.0; extra == "dev"
+Requires-Dist: pytest-asyncio<1.0,>=0.24; extra == "dev"
+
+﻿# 智研工坊 ZhiYanAgent
+
+轻量自建 AG00 编排服务与 ProjectMemory。
