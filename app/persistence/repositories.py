@@ -17,6 +17,7 @@ from app.schemas.enums import ProjectStage
 from app.schemas.project import (
     EvidenceGraph,
     ProjectContextSnapshot,
+    ProjectProfileUpdate,
     ProjectPrivacy,
     ResearchProjectContext,
     SelectedObjectRefs,
@@ -119,6 +120,16 @@ class ProjectReview:
     latest_version_record: VersionRecord | None
 
 
+@dataclass(frozen=True)
+class ProjectProfileUpdateResult:
+    """Internal outcome distinguishing an applied profile change from a version-preserving no-op."""
+
+    project_context: ResearchProjectContext
+    applied: bool
+    changed_fields: tuple[str, ...]
+    version_record: VersionRecord | None
+
+
 class ProjectMemoryRepository:
     """Operate only on projects; transaction completion remains the caller's decision."""
 
@@ -194,6 +205,84 @@ class ProjectMemoryRepository:
             relevant_objects={},
             known_constraints=project.research_constraints_json,
             pending_confirmations=[],
+        )
+
+    def update_project_profile(
+        self, project_id: str, profile_update: ProjectProfileUpdate
+    ) -> ProjectProfileUpdateResult:
+        """Apply a user-confirmed project-header update with strict optimistic version auditing."""
+        if not isinstance(profile_update, ProjectProfileUpdate):
+            raise TypeError("update_project_profile accepts only validated ProjectProfileUpdate objects.")
+        project = self._require_project(project_id)
+        if profile_update.base_project_version != project.project_version:
+            raise ProjectVersionConflictError(
+                "ProjectProfileUpdate base_project_version does not match the current project version."
+            )
+
+        attribute_mapping = {
+            "research_topic": "research_topic",
+            "research_background": "research_background",
+            "research_objective": "research_objective",
+            "research_constraints": "research_constraints_json",
+        }
+        changed_fields: list[str] = []
+        for field_name in profile_update.provided_fields:
+            attribute_name = attribute_mapping[field_name]
+            new_value = getattr(profile_update, field_name)
+            if getattr(project, attribute_name) != new_value:
+                setattr(project, attribute_name, new_value)
+                changed_fields.append(field_name)
+
+        if not changed_fields:
+            return ProjectProfileUpdateResult(
+                project_context=self._to_context(project),
+                applied=False,
+                changed_fields=(),
+                version_record=None,
+            )
+
+        updated_at = utc_now()
+        previous_project_version = project.project_version
+        next_project_version = previous_project_version + 1
+        version_record = VersionRecord(
+            version_record_id=generate_version_record_id(),
+            project_version=next_project_version,
+            previous_project_version=previous_project_version,
+            change_type="update_project_profile",
+            changed_object_ids=[],
+            change_summary="更新项目研究信息字段：" + ", ".join(changed_fields),
+            change_reason="用户通过 AG00 补充项目基本研究信息",
+            changed_by="AG00_Zhiyan_Main",
+            source_agent="AG00_Zhiyan_Main",
+            confirmation_status="user_confirmed",
+            created_at=updated_at,
+        )
+        project.project_version = next_project_version
+        project.updated_at = updated_at
+        self._session.add(
+            ProjectObject(
+                object_id=version_record.version_record_id,
+                project_id=project_id,
+                object_collection="version_history",
+                object_type="VersionRecord",
+                object_status="user_confirmed",
+                confirmation_status="user_confirmed",
+                content_nature=None,
+                source_agent="AG00_Zhiyan_Main",
+                source_agent_version=None,
+                schema_version="1.0.0",
+                object_version=1,
+                object_json=version_record.model_dump(mode="json"),
+                created_at=updated_at,
+                updated_at=updated_at,
+            )
+        )
+        self._session.flush()
+        return ProjectProfileUpdateResult(
+            project_context=self._to_context(project),
+            applied=True,
+            changed_fields=tuple(changed_fields),
+            version_record=version_record,
         )
 
     def stage_memory_updates(

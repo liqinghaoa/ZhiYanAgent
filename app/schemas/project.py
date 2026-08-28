@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.common import ContractModel, ContractObjectId, FileRef, ProjectId
 from app.schemas.enums import ConfirmationStatus, ProjectStage
@@ -104,3 +104,74 @@ class VersionRecord(ContractModel):
     source_agent: str
     confirmation_status: ConfirmationStatus
     created_at: datetime
+
+
+class ProjectProfileUpdate(BaseModel):
+    """Internal user-confirmed project-header update, not an Agent memory-update contract."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_project_version: int = Field(ge=1)
+    research_topic: str | None = None
+    research_background: str | None = None
+    research_objective: str | None = None
+    research_constraints: list[str] | None = None
+
+    @field_validator("research_topic", "research_background", "research_objective")
+    @classmethod
+    def normalize_non_blank_text(cls, value: str | None) -> str | None:
+        """Accept only explicit, non-blank string replacements; null is rejected below."""
+        if value is None:
+            return value
+        normalized_value = value.strip()
+        if not normalized_value:
+            raise ValueError("must be a non-blank string when provided")
+        return normalized_value
+
+    @field_validator("research_constraints")
+    @classmethod
+    def normalize_constraints(cls, value: list[str] | None) -> list[str] | None:
+        """Accept a deliberate list update only when every constraint is non-blank."""
+        if value is None:
+            return value
+        normalized_constraints = [constraint.strip() for constraint in value]
+        if any(not constraint for constraint in normalized_constraints):
+            raise ValueError("must not contain blank constraint strings")
+        return normalized_constraints
+
+    @field_validator("research_constraints", mode="before")
+    @classmethod
+    def require_constraint_string_list(cls, value: object) -> object:
+        """Do not coerce other containers or values into the contract's explicit string list."""
+        if value is None:
+            return value
+        if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+            raise ValueError("must be a list of strings when provided")
+        return value
+
+    @model_validator(mode="after")
+    def require_non_null_update_field(self) -> "ProjectProfileUpdate":
+        """Keep omitted fields unchanged and disallow null as an implicit clear operation."""
+        update_fields = {
+            "research_topic",
+            "research_background",
+            "research_objective",
+            "research_constraints",
+        }
+        provided_fields = self.model_fields_set & update_fields
+        if not provided_fields:
+            raise ValueError("at least one project profile field must be provided")
+        if any(getattr(self, field_name) is None for field_name in provided_fields):
+            raise ValueError("explicit null is not supported for project profile updates")
+        return self
+
+    @property
+    def provided_fields(self) -> tuple[str, ...]:
+        """Return only intentionally supplied update fields in a stable audit order."""
+        ordered_fields = (
+            "research_topic",
+            "research_background",
+            "research_objective",
+            "research_constraints",
+        )
+        return tuple(field_name for field_name in ordered_fields if field_name in self.model_fields_set)

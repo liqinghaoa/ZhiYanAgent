@@ -2,7 +2,12 @@
 
 from app.schemas.agent import AgentRequest, AgentResponse
 from app.schemas.entry import Ag00UserInput, ResolvedProjectContext
-from app.schemas.project import ProjectContextSnapshot, ResearchProjectContext, VersionRecord
+from app.schemas.project import (
+    ProjectContextSnapshot,
+    ProjectProfileUpdate,
+    ResearchProjectContext,
+    VersionRecord,
+)
 from app.schemas.router import RouterDecision, RoutingInput
 
 __all__ = [
@@ -10,6 +15,7 @@ __all__ = [
     "AgentResponse",
     "Ag00UserInput",
     "ProjectContextSnapshot",
+    "ProjectProfileUpdate",
     "ResearchProjectContext",
     "ResolvedProjectContext",
     "RouterDecision",
