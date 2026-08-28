@@ -9,6 +9,16 @@ from sqlalchemy import text
 
 from app.persistence.base import Base
 from app.persistence.database import create_database_engine, create_session_factory
+from app.persistence import models  # noqa: F401
+
+
+EXPECTED_PROJECTMEMORY_TABLES = {
+    "projects",
+    "project_objects",
+    "pending_updates",
+    "agent_traces",
+    "session_state",
+}
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -40,8 +50,8 @@ def test_session_factory_creates_and_closes_a_session(tmp_path: Path) -> None:
         engine.dispose()
 
 
-def test_base_metadata_contains_no_projectmemory_business_tables() -> None:
-    assert Base.metadata.tables == {}
+def test_base_metadata_contains_only_registered_projectmemory_tables() -> None:
+    assert set(Base.metadata.tables) == EXPECTED_PROJECTMEMORY_TABLES
 
 
 def test_alembic_config_loads_and_uses_the_single_base_metadata() -> None:
@@ -50,4 +60,4 @@ def test_alembic_config_loads_and_uses_the_single_base_metadata() -> None:
 
     assert config.get_main_option("script_location") == "migrations"
     assert "target_metadata = Base.metadata" in environment_source
-    assert Base.metadata.tables == {}
+    assert set(Base.metadata.tables) == EXPECTED_PROJECTMEMORY_TABLES

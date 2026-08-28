@@ -5,9 +5,10 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import pool
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.persistence.base import Base
 from app.persistence.database import create_engine_from_settings
+from app.persistence import models  # noqa: F401
 
 
 config = context.config
@@ -18,10 +19,18 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def runtime_settings() -> Settings:
+    """Use an explicitly supplied Settings object for isolated migration tests."""
+    configured_settings = config.attributes.get("settings")
+    if isinstance(configured_settings, Settings):
+        return configured_settings
+    return get_settings()
+
+
 def run_migrations_offline() -> None:
     """Run migrations without creating an Engine."""
     context.configure(
-        url=get_settings().database_url,
+        url=runtime_settings().database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -33,7 +42,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations through an explicit SQLite connection."""
-    connectable = create_engine_from_settings(get_settings())
+    connectable = create_engine_from_settings(runtime_settings())
     try:
         with connectable.connect() as connection:
             context.configure(connection=connection, target_metadata=target_metadata)
