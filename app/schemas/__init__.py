@@ -1,5 +1,11 @@
 """Public v1.0.0 transport-contract schemas."""
 
 from app.schemas.agent import AgentRequest, AgentResponse
+from app.schemas.project import ProjectContextSnapshot, ResearchProjectContext
 
-__all__ = ["AgentRequest", "AgentResponse"]
+__all__ = [
+    "AgentRequest",
+    "AgentResponse",
+    "ProjectContextSnapshot",
+    "ResearchProjectContext",
+]
