@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
-from app.schemas.common import ContractModel, FileRef, ProjectId
-from app.schemas.enums import ProjectStage
+from app.schemas.common import ContractModel, ContractObjectId, FileRef, ProjectId
+from app.schemas.enums import ConfirmationStatus, ProjectStage
+
+
+VersionRecordId = Annotated[str, Field(pattern=r"^VER-.+")]
 
 
 class EvidenceGraph(ContractModel):
@@ -85,3 +88,19 @@ class ProjectContextSnapshot(ContractModel):
     relevant_objects: dict[str, Any] = Field(default_factory=dict)
     known_constraints: list[str] = Field(default_factory=list)
     pending_confirmations: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class VersionRecord(ContractModel):
+    """Public section-32.3 audit record for one confirmed project version change."""
+
+    version_record_id: VersionRecordId
+    project_version: int = Field(ge=1)
+    previous_project_version: int = Field(ge=1)
+    change_type: str
+    changed_object_ids: list[ContractObjectId]
+    change_summary: str
+    change_reason: str
+    changed_by: str
+    source_agent: str
+    confirmation_status: ConfirmationStatus
+    created_at: datetime

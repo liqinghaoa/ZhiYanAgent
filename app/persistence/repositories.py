@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.ids import generate_project_id, generate_version_record_id
@@ -19,6 +20,7 @@ from app.schemas.project import (
     ProjectPrivacy,
     ResearchProjectContext,
     SelectedObjectRefs,
+    VersionRecord,
 )
 
 
@@ -77,6 +79,44 @@ class PendingUpdateRecord:
     processed_by: str | None
     processing_note: str | None
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class FormalProjectObject:
+    """Internal, detached representation of one stored formal project object."""
+
+    object_id: str
+    object_collection: str
+    object_type: str
+    object_status: str
+    confirmation_status: str
+    object_version: int
+    content_nature: str | None
+    source_agent: str | None
+    source_agent_version: str | None
+    schema_version: str
+    created_at: datetime
+    updated_at: datetime
+    object_json: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ProjectReview:
+    """Internal read-only project review derived solely from persisted records."""
+
+    project_id: str
+    project_version: int
+    project_stage: str
+    project_status: str
+    project_name: str
+    research_topic: str | None
+    updated_at: datetime
+    formal_object_count: int
+    object_counts_by_collection: dict[str, int]
+    object_counts_by_object_status: dict[str, int]
+    object_counts_by_confirmation_status: dict[str, int]
+    pending_update_count: int
+    latest_version_record: VersionRecord | None
 
 
 class ProjectMemoryRepository:
@@ -238,6 +278,81 @@ class ProjectMemoryRepository:
         )
         record = self._session.scalar(statement)
         return self._to_pending_update_record(record) if record is not None else None
+
+    def get_objects(
+        self,
+        project_id: str,
+        object_collection: str | None = None,
+        object_status: str | None = None,
+        confirmation_status: str | None = None,
+        include_version_history: bool = False,
+    ) -> list[FormalProjectObject] | None:
+        """Read detached formal objects with exact filters and deterministic ordering only."""
+        with self._session.no_autoflush:
+            if self._session.get(Project, project_id) is None:
+                return None
+
+            statement = select(ProjectObject).where(ProjectObject.project_id == project_id)
+            if not include_version_history:
+                statement = statement.where(ProjectObject.object_collection != "version_history")
+            if object_collection is not None:
+                statement = statement.where(ProjectObject.object_collection == object_collection)
+            if object_status is not None:
+                statement = statement.where(ProjectObject.object_status == object_status)
+            if confirmation_status is not None:
+                statement = statement.where(ProjectObject.confirmation_status == confirmation_status)
+            statement = statement.order_by(ProjectObject.created_at.asc(), ProjectObject.object_id.asc())
+            return [self._to_formal_project_object(record) for record in self._session.scalars(statement)]
+
+    def get_project_review(self, project_id: str) -> ProjectReview | None:
+        """Read a factual project review without emitting writes or inferred narrative."""
+        with self._session.no_autoflush:
+            project = self._session.get(Project, project_id)
+            if project is None:
+                return None
+
+            formal_object_filter = (
+                ProjectObject.project_id == project_id,
+                ProjectObject.object_collection != "version_history",
+            )
+            formal_object_count = self._session.scalar(
+                select(func.count()).select_from(ProjectObject).where(*formal_object_filter)
+            )
+            counts_by_collection = self._grouped_object_counts(project_id, ProjectObject.object_collection)
+            counts_by_status = self._grouped_object_counts(project_id, ProjectObject.object_status)
+            counts_by_confirmation = self._grouped_object_counts(project_id, ProjectObject.confirmation_status)
+            pending_update_count = self._session.scalar(
+                select(func.count()).select_from(PendingUpdate).where(
+                    PendingUpdate.project_id == project_id,
+                    PendingUpdate.processing_status == "pending",
+                )
+            )
+            latest_record = self._session.scalar(
+                select(ProjectObject)
+                .where(
+                    ProjectObject.project_id == project_id,
+                    ProjectObject.object_collection == "version_history",
+                )
+                .order_by(ProjectObject.created_at.desc(), ProjectObject.object_id.desc())
+                .limit(1)
+            )
+            return ProjectReview(
+                project_id=project.project_id,
+                project_version=project.project_version,
+                project_stage=project.project_stage,
+                project_status=project.project_status,
+                project_name=project.project_name,
+                research_topic=project.research_topic,
+                updated_at=project.updated_at,
+                formal_object_count=int(formal_object_count or 0),
+                object_counts_by_collection=counts_by_collection,
+                object_counts_by_object_status=counts_by_status,
+                object_counts_by_confirmation_status=counts_by_confirmation,
+                pending_update_count=int(pending_update_count or 0),
+                latest_version_record=(
+                    VersionRecord.model_validate(latest_record.object_json) if latest_record is not None else None
+                ),
+            )
 
     def confirm_pending_update(
         self,
@@ -410,6 +525,36 @@ class ProjectMemoryRepository:
             processing_note=record.processing_note,
             created_at=record.created_at,
         )
+
+    @staticmethod
+    def _to_formal_project_object(record: ProjectObject) -> FormalProjectObject:
+        return FormalProjectObject(
+            object_id=record.object_id,
+            object_collection=record.object_collection,
+            object_type=record.object_type,
+            object_status=record.object_status,
+            confirmation_status=record.confirmation_status,
+            object_version=record.object_version,
+            content_nature=record.content_nature,
+            source_agent=record.source_agent,
+            source_agent_version=record.source_agent_version,
+            schema_version=record.schema_version,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+            object_json=deepcopy(record.object_json),
+        )
+
+    def _grouped_object_counts(self, project_id: str, column: Any) -> dict[str, int]:
+        """Count formal (non-audit) objects by one exact persisted column without mutation."""
+        statement = (
+            select(column, func.count())
+            .where(
+                ProjectObject.project_id == project_id,
+                ProjectObject.object_collection != "version_history",
+            )
+            .group_by(column)
+        )
+        return {str(value): int(count) for value, count in self._session.execute(statement)}
 
     def _require_project(self, project_id: str) -> Project:
         project = self._session.get(Project, project_id)
