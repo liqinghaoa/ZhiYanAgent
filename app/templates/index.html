@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>智研工坊 AG00</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <main class="page-shell">
+    <header>
+      <p class="eyebrow">智研工坊 AG00</p>
+      <h1>项目研究信息</h1>
+      <p class="subtle">建立或恢复项目，补充研究信息。研究洞察将在 P5-2 接入。</p>
+    </header>
+
+    <section class="panel" aria-labelledby="session-title">
+      <h2 id="session-title">项目会话</h2>
+      <div class="grid two-columns">
+        <label>会话 ID<input id="session-id" autocomplete="off" placeholder="例如：my-session-001"></label>
+        <label>项目 ID（可选）<input id="project-id" autocomplete="off" placeholder="留空则按会话恢复或新建"></label>
+      </div>
+      <button id="resolve-project" type="button">新建/恢复项目</button>
+    </section>
+
+    <p id="result-message" class="result-message" aria-live="polite"></p>
+
+    <section id="project-panel" class="panel hidden" aria-labelledby="project-title">
+      <h2 id="project-title">当前项目</h2>
+      <dl class="project-metadata">
+        <div><dt>项目 ID</dt><dd id="display-project-id">—</dd></div>
+        <div><dt>项目版本</dt><dd id="display-project-version">—</dd></div>
+        <div><dt>项目阶段</dt><dd id="display-project-stage">—</dd></div>
+        <div><dt>项目状态</dt><dd id="display-project-status">—</dd></div>
+      </dl>
+
+      <form id="profile-form">
+        <h3>研究信息</h3>
+        <label>研究主题<input id="research-topic" name="research_topic" placeholder="尚未填写"></label>
+        <label>研究背景<textarea id="research-background" name="research_background" rows="4" placeholder="尚未填写"></textarea></label>
+        <label>研究目标<textarea id="research-objective" name="research_objective" rows="3" placeholder="尚未填写"></textarea></label>
+        <label>研究约束（每行一项）<textarea id="research-constraints" name="research_constraints" rows="4" placeholder="空行不会提交"></textarea></label>
+        <button type="submit">保存研究信息</button>
+      </form>
+      <button id="run-ag01" type="button" disabled title="P5-2 接入">运行研究洞察（AG01，P5-2 接入）</button>
+    </section>
+
+    <section id="review-panel" class="panel hidden" aria-labelledby="review-title">
+      <h2 id="review-title">项目回顾</h2>
+      <dl class="project-metadata">
+        <div><dt>当前版本</dt><dd id="review-version">—</dd></div>
+        <div><dt>正式对象数</dt><dd id="review-formal-count">—</dd></div>
+        <div><dt>待确认更新数</dt><dd id="review-pending-count">—</dd></div>
+        <div><dt>最新 VersionRecord</dt><dd id="review-latest-version">暂无</dd></div>
+      </dl>
+    </section>
+  </main>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

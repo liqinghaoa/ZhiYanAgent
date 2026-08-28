@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.routes.health import create_health_router
+from app.api.routes.projects import create_projects_router
+from app.api.routes.web import create_web_router
 from app.core.config import Settings, get_settings
+from app.persistence.database import create_engine_from_settings, create_session_factory
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Create the API shell with no business, database, or external dependencies."""
+def create_app(
+    settings: Settings | None = None,
+    session_factory: sessionmaker[Session] | None = None,
+) -> FastAPI:
+    """Create the local web entry without migrations, Agent calls, or startup database work."""
     active_settings = settings or get_settings()
     application = FastAPI(
         title="智研工坊 AG00",
@@ -18,7 +28,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    application.state.session_factory = session_factory or create_session_factory(
+        create_engine_from_settings(active_settings)
+    )
     application.include_router(create_health_router(active_settings.app_env))
+    application.include_router(create_projects_router())
+    application.include_router(create_web_router())
+    application.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
     return application
 
 
