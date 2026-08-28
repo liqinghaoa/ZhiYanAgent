@@ -1,0 +1,1 @@
+"""Synchronous SQLite persistence infrastructure."""
