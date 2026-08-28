@@ -10,3 +10,9 @@ def generate_project_id() -> str:
     """Generate a high-entropy PRJ identifier without database or network access."""
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     return f"PRJ-{timestamp}-{token_hex(3).upper()}"
+
+
+def generate_version_record_id() -> str:
+    """Generate a high-entropy VER identifier for an auditable project version record."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"VER-{timestamp}-{token_hex(3).upper()}"

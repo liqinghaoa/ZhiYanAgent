@@ -9,8 +9,8 @@ from typing import Any, Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.ids import generate_project_id
-from app.persistence.models import PendingUpdate, Project
+from app.core.ids import generate_project_id, generate_version_record_id
+from app.persistence.models import PendingUpdate, Project, ProjectObject, utc_now
 from app.schemas.common import MemoryUpdate
 from app.schemas.enums import ProjectStage
 from app.schemas.project import (
@@ -39,6 +39,26 @@ class ProjectVersionConflictError(ValueError):
 
 class DuplicatePendingUpdateError(ValueError):
     """Raised when staging would duplicate an existing or in-batch update ID."""
+
+
+class PendingUpdateNotFoundError(LookupError):
+    """Raised when a pending update does not belong to the requested project."""
+
+
+class PendingUpdateDecisionStateError(ValueError):
+    """Raised when an already decided update is submitted for another decision."""
+
+
+class UnsupportedMemoryUpdateError(ValueError):
+    """Raised for operations or target collections outside this single-append scope."""
+
+
+class TargetObjectMismatchError(ValueError):
+    """Raised when target_object_id differs from the required ID inside new_value."""
+
+
+class DuplicateProjectObjectError(ValueError):
+    """Raised when confirmation would overwrite an existing formal project object."""
 
 
 @dataclass(frozen=True)
@@ -219,6 +239,124 @@ class ProjectMemoryRepository:
         record = self._session.scalar(statement)
         return self._to_pending_update_record(record) if record is not None else None
 
+    def confirm_pending_update(
+        self,
+        project_id: str,
+        update_id: str,
+        confirmed_by: str,
+        confirmation_note: str | None = None,
+    ) -> PendingUpdateRecord:
+        """Confirm one supported append proposal as an object and a VersionRecord without commit."""
+        pending_update = self._require_pending_update(project_id, update_id)
+        project = self._require_project(project_id)
+        memory_update = MemoryUpdate.model_validate(pending_update.memory_update_json)
+
+        if memory_update.base_project_version != project.project_version:
+            raise ProjectVersionConflictError(
+                "MemoryUpdate base_project_version does not match the current project version."
+            )
+
+        collection_spec = self._supported_append_collection(memory_update)
+        id_field, object_type = collection_spec
+        if memory_update.new_value.get(id_field) != memory_update.target_object_id:
+            raise TargetObjectMismatchError(
+                "MemoryUpdate target_object_id does not match the target object's ID field."
+            )
+
+        existing_record_id = self._session.scalar(
+            select(ProjectObject.record_id).where(
+                ProjectObject.project_id == project_id,
+                ProjectObject.object_id == memory_update.target_object_id,
+            )
+        )
+        if existing_record_id is not None:
+            raise DuplicateProjectObjectError(
+                "A formal project object with this project ID and object ID already exists."
+            )
+
+        confirmed_at = utc_now()
+        object_json = dict(memory_update.new_value)
+        if "confirmation_status" in object_json:
+            object_json["confirmation_status"] = "user_confirmed"
+        if object_json.get("object_status") == "proposed":
+            object_json["object_status"] = "user_confirmed"
+
+        object_created_at = self._object_created_at(object_json, memory_update.created_at)
+        previous_project_version = project.project_version
+        next_project_version = previous_project_version + 1
+        confirmed_object = ProjectObject(
+            object_id=memory_update.target_object_id,
+            project_id=project_id,
+            object_collection=memory_update.target_collection,
+            object_type=object_type,
+            object_status=object_json.get("object_status", "user_confirmed"),
+            confirmation_status="user_confirmed",
+            content_nature=object_json.get("content_nature"),
+            source_agent=memory_update.source_agent,
+            source_agent_version=None,
+            schema_version="1.0.0",
+            object_version=1,
+            object_json=object_json,
+            created_at=object_created_at,
+            updated_at=confirmed_at,
+        )
+        version_record_id = generate_version_record_id()
+        version_record_json = {
+            "version_record_id": version_record_id,
+            "project_version": next_project_version,
+            "previous_project_version": previous_project_version,
+            "change_type": f"append_{memory_update.target_collection}",
+            "changed_object_ids": [memory_update.target_object_id],
+            "change_summary": "经用户确认写入正式项目对象",
+            "change_reason": "专业 Agent 输出，经用户确认写入",
+            "changed_by": "AG00_Zhiyan_Main",
+            "source_agent": memory_update.source_agent,
+            "confirmation_status": "user_confirmed",
+            "created_at": confirmed_at.isoformat(),
+        }
+        version_record = ProjectObject(
+            object_id=version_record_id,
+            project_id=project_id,
+            object_collection="version_history",
+            object_type="VersionRecord",
+            object_status="user_confirmed",
+            confirmation_status="user_confirmed",
+            content_nature=None,
+            source_agent=memory_update.source_agent,
+            source_agent_version=None,
+            schema_version="1.0.0",
+            object_version=1,
+            object_json=version_record_json,
+            created_at=confirmed_at,
+            updated_at=confirmed_at,
+        )
+        project.project_version = next_project_version
+        project.updated_at = confirmed_at
+        pending_update.processing_status = "confirmed"
+        pending_update.processed_at = confirmed_at
+        pending_update.processed_by = confirmed_by
+        pending_update.processing_note = confirmation_note
+        self._session.add_all([confirmed_object, version_record])
+        self._session.flush()
+        return self._to_pending_update_record(pending_update)
+
+    def reject_pending_update(
+        self,
+        project_id: str,
+        update_id: str,
+        rejected_by: str,
+        rejection_note: str | None = None,
+    ) -> PendingUpdateRecord:
+        """Reject one pending proposal without writing objects or changing project version."""
+        pending_update = self._require_pending_update(project_id, update_id)
+        rejected_at = utc_now()
+        pending_update.processing_status = "rejected"
+        pending_update.processed_at = rejected_at
+        pending_update.processed_by = rejected_by
+        pending_update.processing_note = rejection_note
+        self._session.flush()
+        return self._to_pending_update_record(pending_update)
+
     @staticmethod
     def _to_context(project: Project) -> ResearchProjectContext:
         return ResearchProjectContext(
@@ -272,3 +410,49 @@ class ProjectMemoryRepository:
             processing_note=record.processing_note,
             created_at=record.created_at,
         )
+
+    def _require_project(self, project_id: str) -> Project:
+        project = self._session.get(Project, project_id)
+        if project is None:
+            raise ProjectNotFoundError(f"Project does not exist: {project_id}")
+        return project
+
+    def _require_pending_update(self, project_id: str, update_id: str) -> PendingUpdate:
+        pending_update = self._session.scalar(
+            select(PendingUpdate).where(
+                PendingUpdate.project_id == project_id,
+                PendingUpdate.update_id == update_id,
+            )
+        )
+        if pending_update is None:
+            raise PendingUpdateNotFoundError("The pending update does not belong to this project.")
+        if pending_update.processing_status != "pending":
+            raise PendingUpdateDecisionStateError("Only pending updates can be confirmed or rejected.")
+        return pending_update
+
+    @staticmethod
+    def _supported_append_collection(memory_update: MemoryUpdate) -> tuple[str, str]:
+        supported_collections = {
+            "sources": ("source_id", "Source"),
+            "evidence": ("evidence_id", "EvidenceItem"),
+            "claims": ("claim_id", "ClaimItem"),
+            "research_questions": ("research_question_id", "ResearchQuestion"),
+            "candidate_innovations": ("innovation_id", "CandidateInnovation"),
+        }
+        if memory_update.operation.value != "append":
+            raise UnsupportedMemoryUpdateError("Only MemoryUpdate.operation='append' is supported.")
+        collection_spec = supported_collections.get(memory_update.target_collection)
+        if collection_spec is None:
+            raise UnsupportedMemoryUpdateError("This target collection is not supported for confirmation.")
+        return collection_spec
+
+    @staticmethod
+    def _object_created_at(object_json: dict[str, Any], fallback: datetime) -> datetime:
+        value = object_json.get("created_at")
+        if value is None:
+            return fallback
+        if isinstance(value, datetime):
+            return value
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        raise ValueError("Object created_at must be an ISO 8601 timestamp when present.")
