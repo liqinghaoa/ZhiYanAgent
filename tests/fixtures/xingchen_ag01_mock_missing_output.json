@@ -1,0 +1,10 @@
+{
+  "code": 0,
+  "choices": [
+    {
+      "delta": {
+        "content": "mock response without public AgentResponse"
+      }
+    }
+  ]
+}
