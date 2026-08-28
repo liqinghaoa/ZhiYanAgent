@@ -15,6 +15,7 @@ htmlcov/
 data/*.db
 data/*.sqlite
 data/*.sqlite3
+data/raw_api_responses/
 data/uploads/*
 !data/uploads/.gitkeep
 
