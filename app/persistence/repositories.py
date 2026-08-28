@@ -5,14 +5,16 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
+import json
 from typing import Any, Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.ids import generate_project_id, generate_version_record_id
-from app.persistence.models import PendingUpdate, Project, ProjectObject, SessionState, utc_now
-from app.schemas.common import MemoryUpdate
+from app.persistence.models import AgentTrace, PendingUpdate, Project, ProjectObject, SessionState, utc_now
+from app.schemas.agent import AgentRequest, AgentResponse
+from app.schemas.common import ErrorItem, MemoryUpdate
 from app.schemas.enums import ProjectStage
 from app.schemas.project import (
     EvidenceGraph,
@@ -79,6 +81,27 @@ class PendingUpdateRecord:
     processed_at: datetime | None
     processed_by: str | None
     processing_note: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class AgentTraceRecord:
+    """Detached, sanitized audit record written only by AG00 orchestration."""
+
+    trace_id: str
+    project_id: str | None
+    request_id: str | None
+    response_id: str | None
+    agent_id: str
+    agent_version: str | None
+    task_type: str | None
+    call_status: str
+    request_json: dict[str, Any] | None
+    response_json: dict[str, Any] | None
+    error_code: str | None
+    error_message: str | None
+    started_at: datetime
+    completed_at: datetime | None
     created_at: datetime
 
 
@@ -346,6 +369,57 @@ class ProjectMemoryRepository:
         self._session.add_all(pending_records)
         self._session.flush()
         return [self._to_pending_update_record(record) for record in pending_records]
+
+    def record_agent_trace(
+        self,
+        *,
+        agent_request: AgentRequest,
+        agent_id: str,
+        call_status: str,
+        agent_response: AgentResponse | None,
+        errors: Sequence[ErrorItem],
+        started_at: datetime,
+        completed_at: datetime,
+    ) -> AgentTraceRecord:
+        """Persist a public-contract trace without vendor envelopes or runtime secrets."""
+        if not isinstance(agent_request, AgentRequest):
+            raise TypeError("record_agent_trace accepts only validated AgentRequest objects.")
+        if agent_response is not None and not isinstance(agent_response, AgentResponse):
+            raise TypeError("agent_response must be a validated AgentResponse object or None.")
+
+        error_codes = [
+            error.error_code.value if hasattr(error.error_code, "value") else str(error.error_code)
+            for error in errors
+        ]
+        failure_summary = (
+            json.dumps(
+                {"call_status": call_status, "error_codes": error_codes},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            if error_codes
+            else None
+        )
+        trace = AgentTrace(
+            trace_id=agent_request.trace_id,
+            project_id=agent_request.project_id,
+            request_id=agent_request.request_id,
+            response_id=agent_response.response_id if agent_response is not None else None,
+            agent_id=agent_response.agent_id if agent_response is not None else agent_id,
+            agent_version=agent_response.agent_version if agent_response is not None else None,
+            task_type=agent_request.task_type.value,
+            call_status=call_status,
+            request_json=agent_request.model_dump(mode="json"),
+            response_json=(agent_response.model_dump(mode="json") if agent_response is not None else None),
+            error_code=error_codes[0] if error_codes else None,
+            error_message=failure_summary,
+            started_at=started_at,
+            completed_at=completed_at,
+            created_at=completed_at,
+        )
+        self._session.add(trace)
+        self._session.flush()
+        return self._to_agent_trace_record(trace)
 
     def list_pending_updates(self, project_id: str) -> list[PendingUpdateRecord]:
         """List one project's pending records in deterministic creation/update-ID order."""
@@ -638,6 +712,26 @@ class ProjectMemoryRepository:
             processed_at=record.processed_at,
             processed_by=record.processed_by,
             processing_note=record.processing_note,
+            created_at=record.created_at,
+        )
+
+    @staticmethod
+    def _to_agent_trace_record(record: AgentTrace) -> AgentTraceRecord:
+        return AgentTraceRecord(
+            trace_id=record.trace_id,
+            project_id=record.project_id,
+            request_id=record.request_id,
+            response_id=record.response_id,
+            agent_id=record.agent_id,
+            agent_version=record.agent_version,
+            task_type=record.task_type,
+            call_status=record.call_status,
+            request_json=deepcopy(record.request_json),
+            response_json=deepcopy(record.response_json),
+            error_code=record.error_code,
+            error_message=record.error_message,
+            started_at=record.started_at,
+            completed_at=record.completed_at,
             created_at=record.created_at,
         )
 
