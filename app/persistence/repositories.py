@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.ids import generate_project_id, generate_version_record_id
-from app.persistence.models import PendingUpdate, Project, ProjectObject, utc_now
+from app.persistence.models import PendingUpdate, Project, ProjectObject, SessionState, utc_now
 from app.schemas.common import MemoryUpdate
 from app.schemas.enums import ProjectStage
 from app.schemas.project import (
@@ -278,6 +278,32 @@ class ProjectMemoryRepository:
         )
         record = self._session.scalar(statement)
         return self._to_pending_update_record(record) if record is not None else None
+
+    def get_session_project_id(self, session_id: str) -> str | None:
+        """Read only the project currently bound to a session, without changing activity data."""
+        session_state = self._session.get(SessionState, session_id)
+        return session_state.project_id if session_state is not None else None
+
+    def bind_session_to_project(self, session_id: str, project_id: str) -> None:
+        """Create or update a minimal session binding while preserving its non-sensitive state JSON."""
+        self._require_project(project_id)
+        now = utc_now()
+        session_state = self._session.get(SessionState, session_id)
+        if session_state is None:
+            session_state = SessionState(
+                session_id=session_id,
+                project_id=project_id,
+                state_json={},
+                created_at=now,
+                updated_at=now,
+                last_active_at=now,
+            )
+            self._session.add(session_state)
+        else:
+            session_state.project_id = project_id
+            session_state.updated_at = now
+            session_state.last_active_at = now
+        self._session.flush()
 
     def get_objects(
         self,
