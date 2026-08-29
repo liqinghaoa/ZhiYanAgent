@@ -1,0 +1,274 @@
+"""P5-2 page research-insight tests with injected offline clients only."""
+
+from __future__ import annotations
+
+import inspect
+import json
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.adapters.xingchen.ag01_client import XingchenAg01CallResult, XingchenCallState
+from app.api.routes import projects as projects_module
+from app.core.config import Settings
+from app.main import create_app
+from app.persistence.database import create_database_engine, create_session_factory
+from app.persistence.models import AgentTrace, PendingUpdate, Project, ProjectObject
+from app.schemas.agent import AgentRequest, AgentResponse
+from app.schemas.common import ErrorItem
+from app.schemas.enums import ErrorCode
+from app.schemas.router import RouterDecision, RouterDecisionStatus, RouterRouteTarget
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
+
+
+class OfflineClient:
+    """A test-only AG01 boundary that returns a correlated, validated response."""
+
+    def __init__(self, *, response: AgentResponse | None, call_state: XingchenCallState = XingchenCallState.SUCCESS) -> None:
+        self.response = response
+        self.call_state = call_state
+        self.calls = 0
+
+    def invoke(self, agent_request: AgentRequest) -> XingchenAg01CallResult:
+        self.calls += 1
+        if self.response is None:
+            return XingchenAg01CallResult(
+                call_state=self.call_state,
+                agent_response=None,
+                response_json=None,
+                errors=[
+                    ErrorItem(
+                        error_code=ErrorCode.SUBFLOW_FAILED,
+                        message="脱敏离线调用失败。",
+                        field=None,
+                        recoverable=True,
+                        suggested_action="离线测试。",
+                    )
+                ],
+            )
+        memory_updates = [
+            update.model_copy(update={"base_project_version": agent_request.base_project_version})
+            for update in self.response.memory_updates
+        ]
+        response = self.response.model_copy(
+            update={
+                "request_id": agent_request.request_id,
+                "trace_id": agent_request.trace_id,
+                "project_id": agent_request.project_id,
+                "base_project_version": agent_request.base_project_version,
+                "memory_updates": memory_updates,
+            }
+        )
+        return XingchenAg01CallResult(
+            call_state=self.call_state,
+            agent_response=response,
+            response_json=response.model_dump_json(),
+            errors=[],
+        )
+
+
+class BlockedRouter:
+    """Test-only deterministic output proving a blocked Router never invokes AG01."""
+
+    def decide(self, routing_input) -> RouterDecision:
+        return RouterDecision(
+            detected_task_type=routing_input.task_type,
+            detected_project_stage=routing_input.project_stage,
+            required_fields_complete=False,
+            route_target=RouterRouteTarget.AGENT_UNAVAILABLE,
+            decision_status=RouterDecisionStatus.BLOCKED,
+            errors=[
+                ErrorItem(
+                    error_code=ErrorCode.AGENT_UNAVAILABLE,
+                    message="测试受控阻断。",
+                    field=None,
+                    recoverable=True,
+                    suggested_action="离线测试。",
+                )
+            ],
+        )
+
+
+def build_client(tmp_path: Path, offline_client: OfflineClient) -> tuple[TestClient, object, object]:
+    database_url = f"sqlite:///{(tmp_path / 'web_research_insight.db').as_posix()}"
+    migration_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    migration_config.attributes["settings"] = Settings(DATABASE_URL=database_url, _env_file=None)
+    command.upgrade(migration_config, "head")
+    engine = create_database_engine(database_url)
+    session_factory = create_session_factory(engine)
+    app = create_app(
+        Settings(APP_ENV="dev", DATABASE_URL=database_url, _env_file=None),
+        session_factory,
+        ag01_client_lease_factory=lambda: (offline_client, None),
+    )
+    return TestClient(app), engine, session_factory
+
+
+def create_project(client: TestClient, session_id: str = "web-insight-session") -> dict:
+    response = client.post("/api/projects/resolve", json={"session_id": session_id})
+    assert response.status_code == 200
+    return response.json()["project_context"]
+
+
+def complete_profile(client: TestClient, project: dict) -> dict:
+    response = client.patch(
+        f"/api/projects/{project['project_id']}/profile",
+        json={
+            "base_project_version": project["project_version"],
+            "research_topic": "脱敏网页主题",
+            "research_background": "脱敏网页背景",
+            "research_objective": "脱敏网页目标",
+            "research_constraints": ["人工复核"],
+        },
+    )
+    assert response.status_code == 200
+    return response.json()["project_context"]
+
+
+def response_with_memory_update() -> AgentResponse:
+    return AgentResponse.model_validate_json(
+        (FIXTURES / "ag01_execution_mock_partial_success.json").read_text(encoding="utf-8")
+    )
+
+
+def count(session, model) -> int:
+    return int(session.scalar(select(func.count()).select_from(model)) or 0)
+
+
+def test_missing_profile_blocks_before_client_or_trace(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    client, engine, session_factory = build_client(tmp_path, offline_client)
+    try:
+        project = create_project(client)
+        response = client.post(
+            f"/api/projects/{project['project_id']}/research-insight",
+            json={"session_id": "web-insight-session", "user_query": "请分析。"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["call_state"] == "not_called"
+        assert payload["preparation_status"] == "need_user_input"
+        assert payload["errors"][0]["error_code"] == "E101_MISSING_REQUIRED_FIELD"
+        assert offline_client.calls == 0
+        with session_factory() as session:
+            assert count(session, AgentTrace) == 0
+    finally:
+        engine.dispose()
+
+
+def test_blocked_router_never_invokes_client_or_writes_trace(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    client, engine, session_factory = build_client(tmp_path, offline_client)
+    try:
+        project = complete_profile(client, create_project(client))
+        client.app.state.router = BlockedRouter()
+        response = client.post(
+            f"/api/projects/{project['project_id']}/research-insight",
+            json={"session_id": "web-insight-session", "user_query": "请分析。"},
+        )
+        assert response.status_code == 200
+        assert response.json()["call_state"] == "not_called"
+        assert response.json()["preparation_status"] == "blocked"
+        assert response.json()["errors"][0]["error_code"] == "E300_AGENT_UNAVAILABLE"
+        assert offline_client.calls == 0
+        with session_factory() as session:
+            assert count(session, AgentTrace) == 0
+    finally:
+        engine.dispose()
+
+
+def test_partial_success_persists_trace_and_pending_update_without_object_or_version_change(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    client, engine, session_factory = build_client(tmp_path, offline_client)
+    try:
+        project = complete_profile(client, create_project(client))
+        response = client.post(
+            f"/api/projects/{project['project_id']}/research-insight",
+            json={"session_id": "web-insight-session", "user_query": "请给出研究洞察。"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["call_state"] == "success"
+        assert payload["response_status"] == "partial_success"
+        assert payload["new_pending_count"] == 1
+        assert payload["pending_update_count"] == 1
+        assert payload["project_version"] == project["project_version"]
+        assert offline_client.calls == 1
+        with session_factory() as session:
+            assert count(session, AgentTrace) == 1
+            assert count(session, PendingUpdate) == 1
+            formal_object_count = session.scalar(
+                select(func.count()).select_from(ProjectObject).where(ProjectObject.object_collection != "version_history")
+            )
+            assert formal_object_count == 0
+            persisted_project = session.get(Project, project["project_id"])
+            assert persisted_project is not None and persisted_project.project_version == project["project_version"]
+
+        pending = client.get(f"/api/projects/{project['project_id']}/pending-updates")
+        assert pending.status_code == 200
+        display = pending.json()["pending_updates"]
+        assert len(display) == 1
+        assert set(display[0]) == {
+            "update_id", "target_collection", "reason", "source_agent", "created_at", "confirmation_status"
+        }
+        assert "new_value" not in json.dumps(display[0])
+    finally:
+        engine.dispose()
+
+
+def test_partial_success_without_updates_writes_trace_but_no_pending_record(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update().model_copy(update={"memory_updates": []}))
+    client, engine, session_factory = build_client(tmp_path, offline_client)
+    try:
+        project = complete_profile(client, create_project(client))
+        response = client.post(
+            f"/api/projects/{project['project_id']}/research-insight",
+            json={"session_id": "web-insight-session", "user_query": "请分析。"},
+        )
+        assert response.status_code == 200
+        assert response.json()["response_status"] == "partial_success"
+        assert response.json()["new_pending_count"] == 0
+        assert response.json()["pending_update_count"] == 0
+        with session_factory() as session:
+            assert count(session, AgentTrace) == 1
+            assert count(session, PendingUpdate) == 0
+    finally:
+        engine.dispose()
+
+
+def test_failed_client_writes_safe_trace_without_staging(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=None, call_state=XingchenCallState.FAILED)
+    client, engine, session_factory = build_client(tmp_path, offline_client)
+    try:
+        project = complete_profile(client, create_project(client))
+        response = client.post(
+            f"/api/projects/{project['project_id']}/research-insight",
+            json={"session_id": "web-insight-session", "user_query": "请分析。"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["call_state"] == "failed"
+        assert payload["response_status"] is None
+        assert payload["new_pending_count"] == 0
+        assert payload["errors"][0]["error_code"] == "E302_SUBFLOW_FAILED"
+        with session_factory() as session:
+            trace = session.scalar(select(AgentTrace))
+            assert trace is not None and trace.response_json is None
+            assert trace.error_code == "E302_SUBFLOW_FAILED"
+            assert count(session, PendingUpdate) == 0
+            assert session.get(Project, project["project_id"]).project_version == project["project_version"]  # type: ignore[union-attr]
+    finally:
+        engine.dispose()
+
+
+def test_page_and_routes_are_offline_only_until_the_explicit_client_boundary() -> None:
+    route_source = inspect.getsource(projects_module)
+    assert ".env" not in route_source
+    assert "httpx.Client" not in route_source
+    assert "XingchenAg01Client(" not in route_source

@@ -36,7 +36,7 @@ def resolve_project(client: TestClient, session_id: str = "web-session-001") -> 
     return response.json()
 
 
-def test_index_returns_project_form_review_and_disabled_ag01_button(tmp_path: Path) -> None:
+def test_index_returns_project_form_review_and_research_insight_entry(tmp_path: Path) -> None:
     client, engine = build_client(tmp_path)
     try:
         response = client.get("/")
@@ -48,8 +48,9 @@ def test_index_returns_project_form_review_and_disabled_ag01_button(tmp_path: Pa
             'id="profile-form"',
             'id="review-panel"',
             'id="run-ag01"',
-            "disabled",
-            "P5-2 接入",
+            'id="research-insight-query"',
+            'id="insight-result-panel"',
+            'id="pending-updates-panel"',
         ):
             assert expected in response.text
     finally:
@@ -141,7 +142,7 @@ def test_unknown_project_maps_to_e200_without_creating_or_rebinding(tmp_path: Pa
         engine.dispose()
 
 
-def test_web_routes_do_not_import_ag01_adapter_network_or_trace_execution() -> None:
+def test_web_routes_do_not_read_dotenv_or_embed_transport_details() -> None:
     route_source = inspect.getsource(projects_module) + inspect.getsource(web_module)
-    for forbidden in ("XingchenAg01", "ag01_execution", "httpx", "requests", "AgentTrace", ".env"):
+    for forbidden in ("httpx.Client", "requests", "Authorization", "api_secret", "flow_id", ".env"):
         assert forbidden not in route_source

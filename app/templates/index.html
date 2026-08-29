@@ -11,7 +11,7 @@
     <header>
       <p class="eyebrow">智研工坊 AG00</p>
       <h1>项目研究信息</h1>
-      <p class="subtle">建立或恢复项目，补充研究信息。研究洞察将在 P5-2 接入。</p>
+      <p class="subtle">建立或恢复项目，补充研究信息，并在资料完整后运行研究洞察。</p>
     </header>
 
     <section class="panel" aria-labelledby="session-title">
@@ -42,7 +42,12 @@
         <label>研究约束（每行一项）<textarea id="research-constraints" name="research_constraints" rows="4" placeholder="空行不会提交"></textarea></label>
         <button type="submit">保存研究信息</button>
       </form>
-      <button id="run-ag01" type="button" disabled title="P5-2 接入">运行研究洞察（AG01，P5-2 接入）</button>
+      <section class="insight-form" aria-labelledby="insight-title">
+        <h3 id="insight-title">研究洞察</h3>
+        <label>研究洞察问题<textarea id="research-insight-query" rows="3" placeholder="例如：请梳理当前研究主题的证据、方法比较与可验证创新方向。"></textarea></label>
+        <button id="run-ag01" type="button" disabled>运行研究洞察（AG01）</button>
+        <p id="ag01-call-state" class="subtle" aria-live="polite">请先填写研究主题和研究背景。</p>
+      </section>
     </section>
 
     <section id="review-panel" class="panel hidden" aria-labelledby="review-title">
@@ -53,6 +58,29 @@
         <div><dt>待确认更新数</dt><dd id="review-pending-count">—</dd></div>
         <div><dt>最新 VersionRecord</dt><dd id="review-latest-version">暂无</dd></div>
       </dl>
+    </section>
+
+    <section id="insight-result-panel" class="panel hidden" aria-labelledby="insight-result-title">
+      <h2 id="insight-result-title">研究洞察结果</h2>
+      <p id="insight-result-status" class="result-message" aria-live="polite">—</p>
+      <p id="insight-summary" class="summary-text"></p>
+      <dl class="project-metadata">
+        <div><dt>产物数</dt><dd id="insight-artifact-count">0</dd></div>
+        <div><dt>证据数</dt><dd id="insight-evidence-count">0</dd></div>
+        <div><dt>建议数</dt><dd id="insight-memory-update-count">0</dd></div>
+        <div><dt>新增待确认项</dt><dd id="insight-new-pending-count">0</dd></div>
+      </dl>
+      <h3>Warnings</h3>
+      <ul id="insight-warnings" class="safe-list"><li>暂无</li></ul>
+      <h3>错误与补充信息</h3>
+      <ul id="insight-errors" class="safe-list"><li>暂无</li></ul>
+      <p id="ai-generated-notice" class="notice">本内容由AI辅助生成，仅供科研参考，需由研究人员结合原始文献、实验数据和专业判断进行复核。</p>
+    </section>
+
+    <section id="pending-updates-panel" class="panel hidden" aria-labelledby="pending-updates-title">
+      <h2 id="pending-updates-title">待确认更新</h2>
+      <p id="pending-updates-count" class="subtle">当前无待确认更新。</p>
+      <ul id="pending-updates-list" class="safe-list"><li>暂无</li></ul>
     </section>
   </main>
   <script src="/static/js/app.js"></script>
