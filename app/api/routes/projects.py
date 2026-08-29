@@ -12,9 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_database_session
 from app.persistence.repositories import (
+    DuplicateProjectObjectError,
+    PendingUpdateDecisionStateError,
+    PendingUpdateNotFoundError,
     ProjectMemoryRepository,
     ProjectNotFoundError,
     ProjectVersionConflictError,
+    TargetObjectMismatchError,
+    UnsupportedMemoryUpdateError,
 )
 from app.schemas.common import ErrorItem, ProjectId
 from app.schemas.entry import Ag00UserInput
@@ -72,6 +77,22 @@ class PendingUpdateDisplay(BaseModel):
     source_agent: str
     created_at: datetime
     confirmation_status: str
+
+
+class PendingUpdateDecisionRequest(BaseModel):
+    """Optional non-sensitive note for one local demonstration decision."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    processing_note: str | None = None
+
+    @field_validator("processing_note")
+    @classmethod
+    def normalize_optional_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized_value = value.strip()
+        return normalized_value or None
 
 
 def create_projects_router() -> APIRouter:
@@ -262,6 +283,71 @@ def create_projects_router() -> APIRouter:
             ]
         }
 
+    @router.post("/{project_id}/pending-updates/{update_id}/confirm", response_model=None)
+    def confirm_pending_update(
+        project_id: ProjectId,
+        update_id: str,
+        body: PendingUpdateDecisionRequest | None = None,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        """Commit one existing pending proposal through the proven P2-4 confirmation transaction."""
+        repository = ProjectMemoryRepository(session)
+        if repository.get_project_context(project_id) is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        try:
+            decided = repository.confirm_pending_update(
+                project_id,
+                update_id,
+                confirmed_by="local_demo_user",
+                confirmation_note=body.processing_note if body is not None else None,
+            )
+            session.commit()
+        except Exception as error:
+            session.rollback()
+            return _pending_update_decision_error_response(error)
+
+        review = repository.get_project_review(project_id)
+        if review is None:  # Defensive only: confirmation requires an existing project.
+            return _error_response([_project_not_found_error()], status_code=404)
+        return {
+            "pending_status": decided.processing_status,
+            "project_version": review.project_version,
+            "version_record": _version_record_summary(review.latest_version_record),
+            "review": _project_review_payload(review),
+        }
+
+    @router.post("/{project_id}/pending-updates/{update_id}/reject", response_model=None)
+    def reject_pending_update(
+        project_id: ProjectId,
+        update_id: str,
+        body: PendingUpdateDecisionRequest | None = None,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        """Commit one rejection without modifying formal objects or the project version."""
+        repository = ProjectMemoryRepository(session)
+        if repository.get_project_context(project_id) is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        try:
+            decided = repository.reject_pending_update(
+                project_id,
+                update_id,
+                rejected_by="local_demo_user",
+                rejection_note=body.processing_note if body is not None else None,
+            )
+            session.commit()
+        except Exception as error:
+            session.rollback()
+            return _pending_update_decision_error_response(error)
+
+        review = repository.get_project_review(project_id)
+        if review is None:  # Defensive only: rejection requires an existing project.
+            return _error_response([_project_not_found_error()], status_code=404)
+        return {
+            "pending_status": decided.processing_status,
+            "project_version": review.project_version,
+            "review": _project_review_payload(review),
+        }
+
     return router
 
 
@@ -350,3 +436,98 @@ def _missing_research_info_error(missing_fields: list[str]) -> ErrorItem:
 def _safe_errors(errors: list[ErrorItem] | tuple[ErrorItem, ...]) -> list[dict]:
     """Serialize only public ErrorItem fields for page display."""
     return [error.model_dump(mode="json") for error in errors]
+
+
+def _project_review_payload(review) -> dict:
+    """Return the existing P2-5 read model without an ORM object or private data."""
+    payload = asdict(review)
+    if review.latest_version_record is not None:
+        payload["latest_version_record"] = review.latest_version_record.model_dump(mode="json")
+    return payload
+
+
+def _version_record_summary(version_record) -> dict | None:
+    """Project only the safe, user-visible audit fields of a freshly written VersionRecord."""
+    if version_record is None:
+        return None
+    return {
+        "version_record_id": version_record.version_record_id,
+        "project_version": version_record.project_version,
+        "change_type": version_record.change_type,
+        "change_summary": version_record.change_summary,
+        "source_agent": version_record.source_agent,
+        "confirmation_status": version_record.confirmation_status.value,
+        "created_at": version_record.created_at.isoformat(),
+    }
+
+
+def _pending_update_decision_error_response(error: Exception) -> JSONResponse:
+    """Map P2 transaction blockers to safe public errors without exposing exception text."""
+    if isinstance(error, ProjectNotFoundError):
+        return _error_response([_project_not_found_error()], status_code=404)
+    if isinstance(error, PendingUpdateNotFoundError):
+        return _error_response(
+            [
+                ErrorItem(
+                    error_code=ErrorCode.OBJECT_NOT_FOUND,
+                    message="待确认更新不存在或不属于当前项目。",
+                    field="update_id",
+                    recoverable=True,
+                    suggested_action="刷新待确认列表后再处理。",
+                )
+            ],
+            status_code=404,
+        )
+    if isinstance(error, ProjectVersionConflictError):
+        return _error_response([_project_version_conflict_error()], status_code=409)
+    if isinstance(error, PendingUpdateDecisionStateError):
+        return _error_response(
+            [
+                ErrorItem(
+                    error_code=ErrorCode.OBJECT_STATUS_NOT_ALLOWED,
+                    message="该待确认更新已处理，不能再次操作。",
+                    field="update_id",
+                    recoverable=True,
+                    suggested_action="刷新待确认列表。",
+                )
+            ],
+            status_code=409,
+        )
+    if isinstance(error, UnsupportedMemoryUpdateError):
+        return _error_response(
+            [
+                ErrorItem(
+                    error_code=ErrorCode.OUT_OF_SCOPE,
+                    message="该建议的操作或目标集合不支持通过当前页面确认。",
+                    field="update_id",
+                    recoverable=True,
+                    suggested_action="保留建议并通过支持的流程处理。",
+                )
+            ],
+            status_code=409,
+        )
+    if isinstance(error, (TargetObjectMismatchError, DuplicateProjectObjectError)):
+        return _error_response(
+            [
+                ErrorItem(
+                    error_code=ErrorCode.INVALID_REQUEST,
+                    message="该待确认更新无法安全写入正式项目知识。",
+                    field="update_id",
+                    recoverable=True,
+                    suggested_action="刷新项目后重新检查该建议。",
+                )
+            ],
+            status_code=409,
+        )
+    return _error_response(
+        [
+            ErrorItem(
+                error_code=ErrorCode.INVALID_REQUEST,
+                message="待确认更新处理未完成。",
+                field="update_id",
+                recoverable=True,
+                suggested_action="刷新页面后重试。",
+            )
+        ],
+        status_code=400,
+    )

@@ -81,6 +81,12 @@
       <h2 id="pending-updates-title">待确认更新</h2>
       <p id="pending-updates-count" class="subtle">当前无待确认更新。</p>
       <ul id="pending-updates-list" class="safe-list"><li>暂无</li></ul>
+      <template id="pending-update-actions-template">
+        <div class="pending-update-actions">
+          <button class="pending-confirm" type="button">确认写入</button>
+          <button class="pending-reject secondary-button" type="button">拒绝</button>
+        </div>
+      </template>
     </section>
   </main>
   <script src="/static/js/app.js"></script>

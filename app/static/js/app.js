@@ -76,9 +76,28 @@
     byId("pending-updates-count").textContent = pendingUpdates.length
       ? `当前有 ${pendingUpdates.length} 条待确认更新。`
       : "当前无待确认更新。";
-    renderSafeList("pending-updates-list", pendingUpdates, (update) =>
-      `${update.update_id}｜${update.target_collection}｜${update.source_agent}｜${update.reason}`
-    );
+    const list = byId("pending-updates-list");
+    list.replaceChildren();
+    if (!pendingUpdates.length) {
+      const item = document.createElement("li");
+      item.textContent = "暂无";
+      list.append(item);
+      return;
+    }
+    pendingUpdates.forEach((update) => {
+      const item = document.createElement("li");
+      item.className = "pending-update-item";
+      const details = document.createElement("p");
+      details.textContent = `${update.update_id}｜${update.target_collection}｜${update.source_agent}｜${update.created_at}｜${update.reason}`;
+      item.append(details);
+      const actions = byId("pending-update-actions-template").content.cloneNode(true);
+      const confirmButton = actions.querySelector(".pending-confirm");
+      const rejectButton = actions.querySelector(".pending-reject");
+      confirmButton.addEventListener("click", () => handlePendingDecision(update, "confirm", item));
+      rejectButton.addEventListener("click", () => handlePendingDecision(update, "reject", item));
+      item.append(actions);
+      list.append(item);
+    });
   }
 
   function renderInsightResult(result) {
@@ -168,6 +187,36 @@
   async function refreshPendingUpdates(projectId) {
     const body = await requestJson(`/api/projects/${encodeURIComponent(projectId)}/pending-updates`);
     renderPendingUpdates(body.pending_updates || []);
+  }
+
+  async function handlePendingDecision(update, action, item) {
+    if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
+    const buttons = item.querySelectorAll("button");
+    buttons.forEach((button) => { button.disabled = true; });
+    showMessage(action === "confirm" ? "正在确认写入…" : "正在拒绝建议…");
+    try {
+      const result = await requestJson(
+        `/api/projects/${encodeURIComponent(state.project.project_id)}/pending-updates/${encodeURIComponent(update.update_id)}/${action}`,
+        { method: "POST", body: JSON.stringify({}) }
+      );
+      await refreshProject(state.project.project_id);
+      await refreshPendingUpdates(state.project.project_id);
+      if (action === "confirm") {
+        showMessage(`已写入正式项目知识，项目版本更新为 ${result.project_version}。`);
+      } else {
+        showMessage("已拒绝，未写入正式项目知识。");
+      }
+    } catch (error) {
+      const messages = {
+        E200_PROJECT_NOT_FOUND: "项目不存在，请重新恢复项目。",
+        E201_PROJECT_VERSION_CONFLICT: "项目版本已变化，请刷新后再处理。",
+        E202_OBJECT_NOT_FOUND: "待确认更新不存在或不属于当前项目。",
+        E203_OBJECT_STATUS_NOT_ALLOWED: "该建议已处理，请刷新待确认列表。",
+        E501_OUT_OF_SCOPE: "该建议不支持通过当前页面确认。",
+      };
+      showMessage(messages[error.message] || "处理未完成，请刷新页面后重试。", true);
+      buttons.forEach((button) => { button.disabled = false; });
+    }
   }
 
   byId("run-ag01").addEventListener("click", async () => {
