@@ -24,14 +24,13 @@ class Ag01ResearchInsightPayload(BaseModel):
     research_constraints: list[str] = Field(default_factory=list)
     uploaded_document_refs: list[FileRef] = Field(default_factory=list)
     knowledge_base_scope: tuple[
-        Literal["KB01_AI_CS_Authoritative"],
-        Literal["KB03_AI_Paper_Corpus"],
-        Literal["KB04_Project_Cases"],
-    ] = (
-        "KB01_AI_CS_Authoritative",
-        "KB03_AI_Paper_Corpus",
-        "KB04_Project_Cases",
-    )
+        Literal[
+            "KB01_AI_CS_Authoritative",
+            "KB03_AI_Paper_Corpus",
+            "KB04_Project_Cases",
+        ],
+        ...,
+    ] = ()
     requested_tasks: tuple[
         Literal["literature_evidence"],
         Literal["method_comparison"],

@@ -1,5 +1,11 @@
 (() => {
   const state = { project: null };
+  const demoAgents = {
+    ag01: { title: "AG01 研究洞察", buttonId: "run-ag01-demo", stateId: "ag01-demo-call-state" },
+    ag02: { title: "AG02 实验设计", buttonId: "run-ag02", stateId: "ag02-call-state" },
+    ag03: { title: "AG03 结果验证", buttonId: "run-ag03", stateId: "ag03-call-state" },
+    ag04: { title: "AG04 学术产出", buttonId: "run-ag04", stateId: "ag04-call-state" },
+  };
   const byId = (id) => document.getElementById(id);
   const message = byId("result-message");
 
@@ -31,6 +37,7 @@
     byId("research-constraints").value = (project.research_constraints || []).join("\n");
     byId("project-id").value = project.project_id;
     updateResearchInsightAvailability();
+    updateDemoAgentAvailability();
   }
 
   function renderReview(review) {
@@ -53,6 +60,16 @@
     byId("ag01-call-state").textContent = ready
       ? "研究资料已满足本轮调用前置条件。"
       : "请先填写研究主题和研究背景。";
+  }
+
+  function updateDemoAgentAvailability() {
+    Object.values(demoAgents).forEach((agent) => {
+      const ready = Boolean(state.project);
+      byId(agent.buttonId).disabled = !ready;
+      byId(agent.stateId).textContent = ready
+        ? "固定 Demo 模板已就绪；点击后才会发起一次调用。"
+        : "请先新建或恢复项目。";
+    });
   }
 
   function renderSafeList(elementId, items, formatter) {
@@ -126,6 +143,89 @@
     );
   }
 
+  function artifactOutput(artifact) {
+    if (artifact.content !== null && artifact.content !== undefined) {
+      return typeof artifact.content === "string"
+        ? artifact.content
+        : JSON.stringify(artifact.content, null, 2);
+    }
+    if (artifact.structured_data && Object.keys(artifact.structured_data).length) {
+      return JSON.stringify(artifact.structured_data, null, 2);
+    }
+    return "该产物未提供可展示正文。";
+  }
+
+  function renderDemoArtifacts(container, artifacts) {
+    container.replaceChildren();
+    if (!artifacts.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "本次未返回可展示产物。";
+      container.append(empty);
+      return;
+    }
+    artifacts.forEach((artifact) => {
+      const card = document.createElement("article");
+      card.className = "demo-artifact";
+      const title = document.createElement("h5");
+      title.textContent = `${artifact.artifact_type}｜${artifact.title}`;
+      const summary = document.createElement("p");
+      summary.textContent = artifact.summary || "暂无摘要。";
+      const output = document.createElement("pre");
+      output.className = "demo-artifact-output";
+      output.textContent = artifactOutput(artifact);
+      card.append(title, summary, output);
+      container.append(card);
+    });
+  }
+
+  function renderDemoResult(agentKey, result) {
+    const agent = demoAgents[agentKey];
+    const panel = byId("demo-results-panel");
+    panel.classList.remove("hidden");
+    const container = byId("demo-agent-results");
+    const existing = container.querySelector(`[data-agent-key="${agentKey}"]`);
+    const card = existing || byId("demo-agent-result-template").content.firstElementChild.cloneNode(true);
+    card.dataset.agentKey = agentKey;
+    card.querySelector(".demo-result-title").textContent = result.agent_title || agent.title;
+    const labels = {
+      success: "已完成",
+      partial_success: "部分完成",
+      need_user_input: "需要补充输入",
+      blocked: "受控阻断",
+      failed: "调用失败",
+      not_called: "尚未调用",
+    };
+    card.querySelector(".demo-result-status").textContent = labels[result.response_status || result.call_state] || "调用未完成";
+    const failure = card.querySelector(".demo-failure-category");
+    failure.textContent = result.failure_category
+      ? `失败类别：${result.failure_category}${Number.isInteger(result.http_status) ? `（HTTP ${result.http_status}）` : ""}`
+      : (Number.isInteger(result.http_status) ? `HTTP ${result.http_status}` : "");
+    card.querySelector(".demo-result-summary").textContent = result.summary_text || "暂无可展示摘要。";
+    card.querySelector(".demo-artifact-count").textContent = String(result.artifact_count || 0);
+    card.querySelector(".demo-evidence-count").textContent = String(result.evidence_count || 0);
+    card.querySelector(".demo-memory-update-count").textContent = String(result.memory_update_count || 0);
+    card.querySelector(".demo-pending-count").textContent = String(result.new_pending_count || 0);
+    renderDemoArtifacts(card.querySelector(".demo-artifacts"), result.artifacts || []);
+    const renderWithin = (selector, items, formatter) => {
+      const list = card.querySelector(selector);
+      list.replaceChildren();
+      if (!items.length) {
+        const item = document.createElement("li");
+        item.textContent = "暂无";
+        list.append(item);
+      } else {
+        items.forEach((entry) => {
+          const item = document.createElement("li");
+          item.textContent = formatter(entry);
+          list.append(item);
+        });
+      }
+    };
+    renderWithin(".demo-warnings", result.warnings || [], (warning) => `${warning.warning_code}：${warning.message}`);
+    renderWithin(".demo-errors", result.errors || [], (error) => `${error.error_code}：${error.message}`);
+    if (!existing) container.append(card);
+  }
+
   async function refreshProject(projectId) {
     const [project, review] = await Promise.all([
       requestJson(`/api/projects/${encodeURIComponent(projectId)}`),
@@ -182,6 +282,15 @@
         showMessage("保存失败，请检查填写内容。", true);
       }
     }
+  });
+
+  byId("load-fixed-demo").addEventListener("click", () => {
+    if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
+    byId("research-topic").value = "脱敏腹部 MRI 骨骼肌分割固定 Demo";
+    byId("research-background").value = "固定 Demo 使用脱敏结构化输入，展示研究洞察、实验设计、结果验证与学术产出的可复核协作链路。";
+    byId("research-objective").value = "比较注意力增强模块在固定脱敏图像分割任务上的表现，并形成可复现实验与学术表达草稿。";
+    byId("research-constraints").value = "仅使用脱敏演示数据\n关键比较需可复现\nAI 产出必须人工复核";
+    showMessage("已填充固定 Demo 项目资料；请点击“保存研究信息”确认写入项目头信息。");
   });
 
   async function refreshPendingUpdates(projectId) {
@@ -247,5 +356,31 @@
     } finally {
       updateResearchInsightAvailability();
     }
+  });
+
+  Object.entries(demoAgents).forEach(([agentKey, agent]) => {
+    byId(agent.buttonId).addEventListener("click", async () => {
+      if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
+      const button = byId(agent.buttonId);
+      button.disabled = true;
+      byId(agent.stateId).textContent = `正在调用 ${agent.title}…`;
+      try {
+        const result = await requestJson(
+          `/api/projects/${encodeURIComponent(state.project.project_id)}/demo-agents/${agentKey}`,
+          {
+            method: "POST",
+            body: JSON.stringify({ session_id: byId("session-id").value.trim(), requested_language: "zh-CN" }),
+          }
+        );
+        renderDemoResult(agentKey, result);
+        await refreshProject(state.project.project_id);
+        await refreshPendingUpdates(state.project.project_id);
+        showMessage(result.response_status === "partial_success" ? `${agent.title}部分完成。` : `${agent.title}请求已处理。`, result.call_state === "failed");
+      } catch (error) {
+        showMessage(`${agent.title}请求未完成，请检查固定 Demo 配置后再显式调用。`, true);
+      } finally {
+        updateDemoAgentAvailability();
+      }
+    });
   });
 })();

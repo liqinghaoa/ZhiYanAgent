@@ -147,11 +147,14 @@ def _find_agent_response(value: Any, depth: int = 0) -> str | None:
         candidate = value.strip()
         if candidate.startswith("```"):
             candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate, flags=re.IGNORECASE).strip()
-        if candidate.startswith("{") and candidate.endswith("}"):
-            try:
-                return _find_agent_response(json.loads(candidate), depth + 1)
-            except json.JSONDecodeError:
-                return None
+        # Xingchen may append presentation-oriented summary/status lines after
+        # the workflow's JSON response. Decode exactly the first JSON value and
+        # deliberately ignore only that trailing presentation text.
+        try:
+            decoded, _ = json.JSONDecoder().raw_decode(candidate)
+        except json.JSONDecodeError:
+            return None
+        return _find_agent_response(decoded, depth + 1)
     return None
 
 

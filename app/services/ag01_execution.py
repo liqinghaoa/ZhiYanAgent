@@ -58,8 +58,9 @@ def execute_ag01_request(
     client: Ag01Invoker,
     repository: ProjectMemoryRepository,
     session: Session,
+    agent_id: str = AG01_AGENT_ID,
 ) -> Ag01ExecutionResult:
-    """Invoke one injected AG01 adapter result, trace it, and stage only eligible proposals.
+    """Invoke one injected Agent result, trace it, and stage only eligible proposals.
 
     The caller owns transaction completion. This service only invokes repository methods
     that flush; its savepoint isolates rejected staging from the durable audit trace.
@@ -78,10 +79,10 @@ def execute_ag01_request(
             errors=[
                 ErrorItem(
                     error_code=ErrorCode.SUBFLOW_FAILED,
-                    message="The AG01 adapter invocation failed.",
+                    message="The specialist Agent invocation failed.",
                     field=None,
                     recoverable=True,
-                    suggested_action="Review the AG01 adapter result before retrying.",
+                    suggested_action="Review the Agent result before retrying.",
                 )
             ],
         )
@@ -91,7 +92,7 @@ def execute_ag01_request(
     completed_at = _utc_now()
     trace_record = repository.record_agent_trace(
         agent_request=agent_request,
-        agent_id=AG01_AGENT_ID,
+        agent_id=agent_id,
         call_status=call_result.call_state.value,
         agent_response=call_result.agent_response,
         errors=call_result.errors,
@@ -182,7 +183,7 @@ def _response_consistency_error(
     if response.project_id != agent_request.project_id:
         return ErrorItem(
             error_code=ErrorCode.INVALID_REQUEST,
-            message="The AG01 response project does not match the request project.",
+            message="The Agent response project does not match the request project.",
             field="project_id",
             recoverable=False,
             suggested_action="Refresh the project context and submit a correlated request.",
@@ -216,7 +217,7 @@ def _safe_staging_error(error: Exception) -> ErrorItem:
         field = "memory_updates"
     return ErrorItem(
         error_code=code,
-        message="AG01 MemoryUpdate staging was rejected.",
+        message="Agent MemoryUpdate staging was rejected.",
         field=field,
         recoverable=True,
         suggested_action="Review the project context and update proposal identifiers before retrying.",

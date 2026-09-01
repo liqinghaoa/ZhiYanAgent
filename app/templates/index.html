@@ -41,12 +41,47 @@
         <label>研究目标<textarea id="research-objective" name="research_objective" rows="3" placeholder="尚未填写"></textarea></label>
         <label>研究约束（每行一项）<textarea id="research-constraints" name="research_constraints" rows="4" placeholder="空行不会提交"></textarea></label>
         <button type="submit">保存研究信息</button>
+        <button id="load-fixed-demo" class="secondary-button" type="button">填充固定 Demo 项目资料</button>
       </form>
       <section class="insight-form" aria-labelledby="insight-title">
-        <h3 id="insight-title">研究洞察</h3>
+        <h3 id="insight-title">自定义研究洞察（可选）</h3>
         <label>研究洞察问题<textarea id="research-insight-query" rows="3" placeholder="例如：请梳理当前研究主题的证据、方法比较与可验证创新方向。"></textarea></label>
         <button id="run-ag01" type="button" disabled>运行研究洞察（AG01）</button>
         <p id="ag01-call-state" class="subtle" aria-live="polite">请先填写研究主题和研究背景。</p>
+      </section>
+      <section class="insight-form" aria-labelledby="demo-agent-title">
+        <h3 id="demo-agent-title">固定 Demo Agent</h3>
+        <p class="subtle">每次点击只提交对应的固定高质量模板；页面不会自动写入正式项目知识。</p>
+        <div class="grid demo-agent-grid">
+          <article class="demo-agent-control">
+            <h4>AG01 研究洞察</h4>
+            <p>输入：已验证的单篇可核查文献 research_gap 快速模板。</p>
+            <p>展示：单篇证据、方法与数据集、结果边界、研究空白；不生成候选创新点。</p>
+            <button id="run-ag01-demo" type="button" disabled>运行固定模板（AG01）</button>
+            <p id="ag01-demo-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
+          </article>
+          <article class="demo-agent-control">
+            <h4>AG02 实验设计</h4>
+            <p>输入：已确认研究问题、脱敏数据条件、基线、资源与复现约束。</p>
+            <p>展示：假设、实验方案、评价指标、统计计划。</p>
+            <button id="run-ag02" type="button" disabled>运行固定模板（AG02）</button>
+            <p id="ag02-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
+          </article>
+          <article class="demo-agent-control">
+            <h4>AG03 结果验证</h4>
+            <p>输入：已确认假设、实验方案、指标与结构化演示结果。</p>
+            <p>展示：结果解读、对比/消融、统计判断、假设支持度。</p>
+            <button id="run-ag03" type="button" disabled>运行固定模板（AG03）</button>
+            <p id="ag03-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
+          </article>
+          <article class="demo-agent-control">
+            <h4>AG04 学术产出</h4>
+            <p>输入：用户确认的研究洞察与已验证的固定 Demo 结论。</p>
+            <p>展示：论文提纲、章节草稿、图表说明、引用核查。</p>
+            <button id="run-ag04" type="button" disabled>运行固定模板（AG04）</button>
+            <p id="ag04-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
+          </article>
+        </div>
       </section>
     </section>
 
@@ -75,6 +110,32 @@
       <h3>错误与补充信息</h3>
       <ul id="insight-errors" class="safe-list"><li>暂无</li></ul>
       <p id="ai-generated-notice" class="notice">本内容由AI辅助生成，仅供科研参考，需由研究人员结合原始文献、实验数据和专业判断进行复核。</p>
+    </section>
+
+    <section id="demo-results-panel" class="panel hidden" aria-labelledby="demo-results-title">
+      <h2 id="demo-results-title">固定 Demo Agent 结果</h2>
+      <p class="subtle">结果来自本次显式调用；任何建议均须在下方“待确认更新”中由用户确认后才能写入正式项目知识。</p>
+      <div id="demo-agent-results" class="grid"></div>
+      <template id="demo-agent-result-template">
+        <article class="demo-agent-result">
+          <h3 class="demo-result-title">—</h3>
+          <p class="demo-result-status result-message">—</p>
+          <p class="demo-failure-category subtle"></p>
+          <p class="demo-result-summary summary-text"></p>
+          <dl class="project-metadata">
+            <div><dt>产物数</dt><dd class="demo-artifact-count">0</dd></div>
+            <div><dt>证据数</dt><dd class="demo-evidence-count">0</dd></div>
+            <div><dt>建议数</dt><dd class="demo-memory-update-count">0</dd></div>
+            <div><dt>新增待确认项</dt><dd class="demo-pending-count">0</dd></div>
+          </dl>
+          <h4>主要产出</h4>
+          <div class="demo-artifacts"></div>
+          <h4>Warnings</h4>
+          <ul class="demo-warnings safe-list"><li>暂无</li></ul>
+          <h4>错误与补充信息</h4>
+          <ul class="demo-errors safe-list"><li>暂无</li></ul>
+        </article>
+      </template>
     </section>
 
     <section id="pending-updates-panel" class="panel hidden" aria-labelledby="pending-updates-title">

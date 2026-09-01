@@ -125,11 +125,7 @@ def test_complete_context_generates_valid_lossless_agent_request_with_fixed_payl
         "focus_questions": [],
         "research_constraints": ["仅使用公开脱敏资料"],
         "uploaded_document_refs": [],
-        "knowledge_base_scope": [
-            "KB01_AI_CS_Authoritative",
-            "KB03_AI_Paper_Corpus",
-            "KB04_Project_Cases",
-        ],
+        "knowledge_base_scope": [],
         "requested_tasks": [
             "literature_evidence",
             "method_comparison",

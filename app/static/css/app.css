@@ -28,4 +28,12 @@ dt { color: #64748b; font-size: .88rem; } dd { margin: 4px 0 0; overflow-wrap: a
 .pending-update-actions { display: flex; gap: 8px; margin-top: 8px; }
 .pending-update-actions button { margin-top: 0; }
 .secondary-button { background: #475569; }
-@media (max-width: 640px) { .two-columns, .project-metadata { grid-template-columns: 1fr; } .page-shell { margin-top: 24px; } }
+.demo-agent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.demo-agent-control, .demo-agent-result, .demo-artifact { padding: 16px; border: 1px solid #dbe3ef; border-radius: 10px; background: #f8fafc; }
+.demo-agent-control h4, .demo-agent-result h3, .demo-artifact h5 { margin: 0 0 8px; }
+.demo-agent-control p { color: #475569; line-height: 1.55; }
+.demo-agent-result { background: #fff; }
+.demo-artifacts { display: grid; gap: 10px; }
+.demo-artifact p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.demo-artifact-output { padding: 10px; overflow: auto; background: #fff; border-radius: 6px; white-space: pre-wrap; }
+@media (max-width: 760px) { .two-columns, .project-metadata, .demo-agent-grid { grid-template-columns: 1fr; } .page-shell { margin-top: 24px; } }

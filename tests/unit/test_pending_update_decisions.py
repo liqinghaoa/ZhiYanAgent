@@ -44,6 +44,7 @@ def candidate_update(
     operation: str = "append",
     target_collection: str = "candidate_innovations",
     new_value_id: str | None = None,
+    id_field: str = "innovation_id",
 ) -> MemoryUpdate:
     return MemoryUpdate.model_validate(
         {
@@ -53,7 +54,7 @@ def candidate_update(
             "target_object_id": innovation_id,
             "base_project_version": base_project_version,
             "new_value": {
-                "innovation_id": new_value_id or innovation_id,
+                id_field: new_value_id or innovation_id,
                 "title": "脱敏候选创新",
                 "content_nature": "agent_suggestion",
                 "object_status": "proposed",
@@ -120,6 +121,52 @@ def test_confirm_append_writes_formal_object_and_version_record(tmp_path: Path) 
             assert version_record.object_json["changed_by"] == "AG00_Zhiyan_Main"
             assert version_record.object_json["source_agent"] == update.source_agent
             assert version_record.object_json["confirmation_status"] == "user_confirmed"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("collection", "id_field", "object_id", "object_type"),
+    [
+        ("hypotheses", "hypothesis_id", "HYP-DECISION-0001", "ResearchHypothesis"),
+        ("experiment_plans", "experiment_plan_id", "PLAN-DECISION-0001", "ExperimentPlan"),
+        ("evaluation_metrics", "metric_id", "MET-DECISION-0001", "EvaluationMetric"),
+        ("results", "result_id", "RES-DECISION-0001", "Result"),
+        ("conclusions", "conclusion_id", "CON-DECISION-0001", "Conclusion"),
+        ("academic_materials", "academic_material_id", "MAT-DECISION-0001", "AcademicMaterial"),
+    ],
+)
+def test_specialist_agent_updates_remain_pending_until_confirmed_then_write(
+    tmp_path: Path,
+    collection: str,
+    id_field: str,
+    object_id: str,
+    object_type: str,
+) -> None:
+    engine, session_factory = migrated_session_factory(tmp_path)
+    try:
+        with session_factory() as session:
+            repository = ProjectMemoryRepository(session)
+            project_id = "PRJ-DECISION-SPECIALIST-0001"
+            update = candidate_update(
+                f"UPD-DECISION-{collection}",
+                object_id,
+                target_collection=collection,
+                id_field=id_field,
+            )
+            create_project(repository, project_id)
+            repository.stage_memory_updates(project_id, [update])
+
+            assert project_objects(session, project_id) == []
+            decided = repository.confirm_pending_update(project_id, update.update_id, confirmed_by="用户")
+
+            assert decided.processing_status == "confirmed"
+            formal_object = next(
+                item for item in project_objects(session, project_id) if item.object_collection == collection
+            )
+            assert formal_object.object_id == object_id
+            assert formal_object.object_type == object_type
+            assert formal_object.object_json[id_field] == object_id
     finally:
         engine.dispose()
 

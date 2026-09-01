@@ -1,110 +1,208 @@
-请完成且只完成 **P4-3：受控真实 AG01 集成验证**。
+你正在分析“智研工坊”项目中已导出的 `AG01.yml` 工作流配置，目标是为用户提供**星辰平台内的精确修复方案**。本轮只读分析，禁止修改任何文件、代码、数据库、环境变量或平台资源。
 
-## 目标
+## 已知故障
 
-使用 P4-1 的请求构造服务和 P4-2 的 `XingchenAg01Client`，通过本机已存在且被 Git 忽略的 `.env`，执行**一次**真实、非敏感的 AG01 调用。
-
-验证新适配器能否获得并严格校验公共 `AgentResponse`。本轮不接入 FastAPI、不写 ProjectMemory、不写 `pending_updates`、不写 `agent_traces`。
-
-## 约束
-
-1. 先读取公共合同第 13、14、28、33、35 节，以及现有 `scripts/ag01_api_gate.py`、P4-1、P4-2 实现。
-2. `.env` 仅允许被配置模块读取；不得打印、修改、复制或提交 `.env`。
-3. 不得输出 Key、Secret、Authorization、Flow ID、完整端点、原始请求、原始响应或完整 `response_json`。
-4. 本轮只允许一条真实正向请求；不做真实负向请求，不修改 Flow ID。
-5. 不使用真实患者、学生、联系方式、未脱敏资料或上传文件。
-6. 默认 pytest 不得触发真实网络；真实调用必须要求显式 `--real` 参数。
-7. 真实失败必须如实报告，不得以 HTTP 200、Mock 通过或旧 P0 Gate 代替本轮成功。
-8. 不执行 Git commit。
-
-## 实现
-
-建议新增：
+P7-1 网页真实 AG01 端到端验收已证明以下链路正常：
 
 ```text
-scripts/ag01_real_integration.py
-docs/evidence/p4_03_real_ag01_integration.md
+网页 → AG00 → 真实 AG01 HTTP 调用 → 页面错误展示 → Trace 持久化
 ```
 
-脚本必须：
+但 AG01 业务输出失败：
 
-* 仅在命令含 `--real` 时允许网络调用，否则安全退出；
-* 通过现有 Settings 加载本机 `.env`；
-* 使用 P4-1 的 `prepare_ag01_request(...)` 构造请求，使用 P4-2 适配器发送；
-* 不自行复制或重写 Xingchen 请求协议；
-* 使用固定、非敏感、无文件的测试输入，例如：
+```text
+page_status=failed
+公共错误类别=E102_SCHEMA_VALIDATION_FAILED
+```
 
-  * 研究主题：`小样本腹部 MRI 骨骼肌分割方法研究`
-  * 研究背景：`项目使用已脱敏的研究样例，拟比较多序列信息对骨骼肌分割稳定性的影响，并需要梳理研究空白与候选创新。`
-  * 目标：`形成可验证的研究问题与候选创新方向`
-  * 约束：`["仅使用脱敏项目材料", "关键结论需要证据支持"]`
-  * `input_files=[]`
-* 构造一个仅在内存中的测试项目上下文，使用新生成的 `PRJ-`、`REQ-`、`TRC-`；不连接数据库；
-* 调用一次后只输出脱敏摘要 JSON，至少含：
+已知线索：
+
+```text
+retrieval_queries[*].source_scope
+```
+
+被 AG01 上游生成成：
+
+```text
+dynamic_literature
+```
+
+而当前 AG01 内部某个结构/质量校验预期：
+
+```text
+knowledge_base
+```
+
+因此流程未进入证据获取阶段。
+
+注意：这不是 FastAPI、网页、Trace、SQLite、公共 `AgentRequest` 或公共 `AgentResponse` 的问题，而是 AG01 工作流内部字段契约不一致的候选原因。
+
+## 最高约束
+
+1. `05_智研工坊Agent接口与项目数据结构.md` 是唯一公共接口合同，不得修改其字段、枚举、ID、错误码及 `request_json / response_json` 语义。
+2. `source_scope` 如未出现在公共接口合同中，应视为 AG01 内部字段；但仍不得未经证据擅自改名、删除或扩展。
+3. 公共 AG01 输入的 `knowledge_base_scope` 为：
 
 ```json
-{
-  "event": "p4_real_ag01_integration",
-  "mode": "real",
-  "call_state": "success|failed|blocked",
-  "contract_valid": true,
-  "response_status": "success|partial_success|need_user_input|...",
-  "failure_code": null,
-  "response_id_prefix_valid": true,
-  "request_trace_project_correlated": true,
-  "artifacts_count": 0,
-  "memory_updates_count": 0,
-  "warnings_count": 0,
-  "errors_count": 0
-}
+[
+  "KB01_AI_CS_Authoritative",
+  "KB03_AI_Paper_Corpus",
+  "KB04_Project_Cases"
+]
 ```
 
-不得输出摘要正文、ID 全值、响应内容或外层 API 数据。
+4. AG01 正常输出可建议 `sources`、`evidence`、`claims`、`research_questions`、`candidate_innovations`、`evidence_graph` 等 `memory_updates`；候选创新点必须保持 `proposed / pending_user`，不得直接视为正式知识。
+5. 不得因本轮分析而解除 AG02—AG04 的 `blocked / E300_AGENT_UNAVAILABLE`。
+6. 不得访问真实 API、网络、`.env`、密钥或真实数据库；不得运行真实调用、Gate、Uvicorn 或浏览器测试。
+7. 不得执行 Git 写操作，包括 `git add`、`git commit`、`reset`、`checkout`。
+8. 不得修改 `prompt.md`、`test.py`、`test.md` 或其他既有未提交改动。
 
-## 判定规则
+## 分析任务
 
-* 适配器返回合法、关联字段一致的 `AgentResponse`：
-  `transport_and_contract_pass=true`。
-* `status="success"` 或 `partial_success`：
-  `workflow_output_pass=true`。
-* `status="need_user_input"`：
-  `transport_and_contract_pass=true`，但 `workflow_output_pass=false`；报告 AG01 仍要求补充的字段，不伪装为洞察成功。
-* `blocked`、`E301`、`E302`、`E102` 或其他失败：
-  如实记录安全摘要；本轮不通过。
-* 无论结果如何，项目版本、对象、待确认更新和 Trace 表均不得变化。
+### 1. 精确定位字段全链路
 
-## 文档与验证
+在 `AG01.yml` 中搜索并逐一列出以下关键字的所有出现位置：
 
-`docs/evidence/p4_03_real_ag01_integration.md` 只能记录：
-
-* 本轮真实调用次数：`1`；
-* 是否加载到必需配置（仅布尔值）；
-* 脱敏摘要字段；
-* 是否通过传输与合同校验；
-* 是否达到工作流输出成功；
-* 不包含任何密钥、端点、Flow ID、完整 ID、原始请求或响应。
-
-先运行离线回归：
-
-```powershell
-python -m pytest -q
-git diff --check
+```text
+retrieval_queries
+source_scope
+dynamic_literature
+knowledge_base
+knowledge_base_scope
+retrieval
+validate
+schema
+quality
+E102_SCHEMA_VALIDATION_FAILED
 ```
 
-再且仅再运行一次：
+按实际工作流顺序重建这一条内部数据流：
 
-```powershell
-python scripts/ag01_real_integration.py --real
+```text
+检索计划生成节点
+→ JSON 解析/结构化节点
+→ source_scope 校验节点
+→ 条件分支或检索路由节点
+→ 知识库/动态文献检索节点
+→ 证据抽取节点
+→ 最终 AgentResponse 构造节点
 ```
 
-完成后报告：
+每一步必须给出：
 
-1. 创建/修改文件；
-2. 真实调用次数；
-3. 脱敏终端摘要；
-4. `transport_and_contract_pass` 与 `workflow_output_pass` 的分别结果；
-5. 全量测试、`git diff --check`、Git 状态；
-6. 明确说明未写数据库、Trace、ProjectMemory 或待确认更新；
-7. P4-3 是否通过。
+* 节点名称；
+* 节点 ID；
+* 节点类型；
+* 输入字段；
+* 输出字段；
+* 与 `source_scope` 有关的原始配置片段或 Prompt 片段；
+* 该节点在失败链路中的作用。
 
-不要执行 Git commit。
+若 YAML 中没有某个节点或字段，明确写“未找到”，不得猜测。
+
+### 2. 区分两种可能的根因
+
+必须判断以下哪一种情况有 YAML 证据支持：
+
+**方案 A：动态文献检索是实际存在且应保留的能力**
+
+只有当 YAML 中确实存在可消费 `dynamic_literature` 的下游动态检索/论文检索节点，且该节点输出会进入后续证据处理时，才可推荐方案 A。
+
+此时应统一内部允许值为：
+
+```text
+knowledge_base
+dynamic_literature
+```
+
+并说明：
+
+* 两种值分别由哪个下游节点处理；
+* `knowledge_base_scope` 中的 KB01、KB03、KB04 如何映射；
+* 校验节点应如何允许两种值；
+* 条件分支如何避免将 `dynamic_literature` 错误送入仅支持知识库的节点；
+* 遇到未知值时应返回哪一类现有公共错误，不得静默兜底或伪造检索结果。
+
+**方案 B：当前工作流实际上只支持知识库检索**
+
+若 YAML 中没有真实可用的动态文献检索分支，或 `dynamic_literature` 无下游消费者，则推荐方案 B：
+
+* 保持内部校验仅允许 `knowledge_base`；
+* 修改检索计划生成节点的 Prompt、JSON 示例或字段说明，使模型只能生成 `knowledge_base`；
+* 如存在上游规范化节点，说明它是否应在严格校验前执行，以及是否会隐藏非法输入；
+* 禁止以简单字符串替换掩盖下游缺失能力。
+
+### 3. 排除“测试断言本身错误”的可能性
+
+请特别核实：
+
+* `knowledge_base` 是否真是 AG01 内部运行时校验器的要求，还是仅 P7-1 自动化脚本的断言；
+* `dynamic_literature` 是否真导致工作流进入 AG01 错误路径；
+* 最终 `E102_SCHEMA_VALIDATION_FAILED` 是由 AG01 内部生成，还是 AG00/网页适配层映射。
+
+必须用 YAML 证据和现有代码引用分别说明，不得根据现象直接推断。
+
+### 4. 输出可执行的平台修改清单
+
+不要修改任何文件。最终只输出一份“建议在星辰平台中执行的修改清单”，每一项必须包含：
+
+```text
+节点名称 / 节点 ID：
+当前配置中的原始字段、Prompt 或条件：
+建议修改后的精确文本或枚举：
+修改理由：
+上游输入影响：
+下游输出影响：
+是否影响公共接口合同：否 / 如是必须停止并报告
+```
+
+如需要修改 Prompt，请直接提供可粘贴的最小替换段落；不要重写整个 AG01 工作流 Prompt。
+
+### 5. 给出修复后的最小平台调试用例
+
+只设计测试，不执行测试。使用以下脱敏输入：
+
+```text
+研究主题：
+Vision Transformer 在图像分类中的研究洞察
+
+研究背景：
+拟基于公开图像分类基准研究 Vision Transformer 与卷积神经网络的代表方法、实验设置、性能差异及可验证的后续研究方向。
+
+研究问题：
+请梳理代表性研究、方法比较、已知局限，并提出需后续证据验证的候选创新方向。
+```
+
+验收标准必须分层：
+
+1. `retrieval_queries[*].source_scope` 全部属于最终冻结的内部允许值；
+2. 检索计划校验通过；
+3. 至少进入一个实际证据获取节点；
+4. 最终返回合法公共 `AgentResponse`；
+5. 状态为 `success` 或 `partial_success`；
+6. 不得凭空生成文献或证据；
+7. 如输出 `memory_updates`，每条必须符合公共合同并保持 `pending_user`，不得直接写入正式对象。
+
+## 最终报告格式
+
+```markdown
+## 结论
+
+## source_scope 是否属于公共接口
+
+## 失败节点与证据
+
+## 方案选择
+- 方案 A / 方案 B / 无法判断
+- 选择理由
+
+## 星辰平台精确修改清单
+
+## 修复后最小调试用例与预期结果
+
+## 不应修改的内容
+
+## 风险与待确认事项
+```
+
+禁止实际修改 YAML、平台配置、代码、数据库或任何凭证。若无法从现有 `AG01.yml` 精确判断方案 A 或 B，明确列出缺失的节点配置或 Trace 信息，停止在分析结论，不得自行假设。

@@ -18,8 +18,8 @@ from app.main import create_app
 from app.persistence.database import create_database_engine, create_session_factory
 from app.persistence.models import AgentTrace, PendingUpdate, Project, ProjectObject
 from app.schemas.agent import AgentRequest, AgentResponse
-from app.schemas.common import ErrorItem
-from app.schemas.enums import ErrorCode
+from app.schemas.common import Artifact, ErrorItem
+from app.schemas.enums import ArtifactType, ConfirmationStatus, ErrorCode, ObjectStatus, TaskType
 from app.schemas.router import RouterDecision, RouterDecisionStatus, RouterRouteTarget
 
 
@@ -95,7 +95,11 @@ class BlockedRouter:
         )
 
 
-def build_client(tmp_path: Path, offline_client: OfflineClient) -> tuple[TestClient, object, object]:
+def build_client(
+    tmp_path: Path,
+    offline_client: OfflineClient,
+    demo_client: OfflineClient | None = None,
+) -> tuple[TestClient, object, object]:
     database_url = f"sqlite:///{(tmp_path / 'web_research_insight.db').as_posix()}"
     migration_config = Config(str(PROJECT_ROOT / "alembic.ini"))
     migration_config.attributes["settings"] = Settings(DATABASE_URL=database_url, _env_file=None)
@@ -106,6 +110,7 @@ def build_client(tmp_path: Path, offline_client: OfflineClient) -> tuple[TestCli
         Settings(APP_ENV="dev", DATABASE_URL=database_url, _env_file=None),
         session_factory,
         ag01_client_lease_factory=lambda: (offline_client, None),
+        demo_agent_client_lease_factory=lambda spec: (demo_client or offline_client, None),
     )
     return TestClient(app), engine, session_factory
 
@@ -134,6 +139,34 @@ def complete_profile(client: TestClient, project: dict) -> dict:
 def response_with_memory_update() -> AgentResponse:
     return AgentResponse.model_validate_json(
         (FIXTURES / "ag01_execution_mock_partial_success.json").read_text(encoding="utf-8")
+    )
+
+
+def demo_response(agent_id: str, task_type: TaskType) -> AgentResponse:
+    return response_with_memory_update().model_copy(
+        update={
+            "agent_id": agent_id,
+            "task_type": task_type,
+            "artifacts": [
+                Artifact(
+                    artifact_id="ART-DEMO-OUTPUT-001",
+                    artifact_type=ArtifactType.RESEARCH_HYPOTHESIS_SET,
+                    title="固定 Demo 主要产出",
+                    content_type="application/json",
+                    summary="用于验证结果卡片仅呈现公共产物。",
+                    content={"hypothesis": "示例假设"},
+                    structured_data={"display_group": "主要产出"},
+                    file_ref=None,
+                    source_agent=agent_id,
+                    source_agent_version="0.2.0-dev",
+                    object_status=ObjectStatus.PROPOSED,
+                    confirmation_status=ConfirmationStatus.PENDING_USER,
+                    evidence_ids=[],
+                    created_at="2026-09-01T00:00:00+00:00",
+                    version=1,
+                )
+            ],
+        }
     )
 
 
@@ -195,6 +228,8 @@ def test_partial_success_persists_trace_and_pending_update_without_object_or_ver
         assert response.status_code == 200
         payload = response.json()
         assert payload["call_state"] == "success"
+        assert payload["failure_category"] is None
+        assert payload["correlation_checks"] is None
         assert payload["response_status"] == "partial_success"
         assert payload["new_pending_count"] == 1
         assert payload["pending_update_count"] == 1
@@ -263,6 +298,91 @@ def test_failed_client_writes_safe_trace_without_staging(tmp_path: Path) -> None
             assert trace.error_code == "E302_SUBFLOW_FAILED"
             assert count(session, PendingUpdate) == 0
             assert session.get(Project, project["project_id"]).project_version == project["project_version"]  # type: ignore[union-attr]
+    finally:
+        engine.dispose()
+
+
+def test_fixed_ag02_template_stages_updates_without_formal_writes(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    ag02_client = OfflineClient(
+        response=demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN)
+    )
+    client, engine, session_factory = build_client(tmp_path, offline_client, demo_client=ag02_client)
+    try:
+        project = create_project(client, session_id="fixed-demo-session")
+        response = client.post(
+            f"/api/projects/{project['project_id']}/demo-agents/ag02",
+            json={"session_id": "fixed-demo-session", "requested_language": "zh-CN"},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["agent_key"] == "ag02"
+        assert payload["call_state"] == "success"
+        assert payload["response_status"] == "partial_success"
+        assert payload["template_input"]
+        assert payload["expected_outputs"]
+        assert payload["artifacts"]
+        assert payload["new_pending_count"] == 1
+        assert ag02_client.calls == 1
+        with session_factory() as session:
+            trace = session.scalar(select(AgentTrace))
+            assert trace is not None and trace.agent_id == "AG02_ExperimentDesign"
+            assert count(session, PendingUpdate) == 1
+            formal_object_count = session.scalar(
+                select(func.count()).select_from(ProjectObject).where(ProjectObject.object_collection != "version_history")
+            )
+            assert formal_object_count == 0
+    finally:
+        engine.dispose()
+
+
+def test_fixed_ag01_template_uses_the_demo_boundary_and_stages_without_formal_writes(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    ag01_client = OfflineClient(
+        response=demo_response("AG01_ResearchInsight", TaskType.RESEARCH_INSIGHT)
+    )
+    client, engine, session_factory = build_client(tmp_path, offline_client, demo_client=ag01_client)
+    try:
+        project = create_project(client, session_id="fixed-demo-session")
+        response = client.post(
+            f"/api/projects/{project['project_id']}/demo-agents/ag01",
+            json={"session_id": "fixed-demo-session", "requested_language": "zh-CN"},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["agent_key"] == "ag01"
+        assert payload["call_state"] == "success"
+        assert payload["response_status"] == "partial_success"
+        assert payload["failure_category"] is None
+        assert payload["http_status"] is None
+        assert payload["artifacts"]
+        assert ag01_client.calls == 1
+        with session_factory() as session:
+            trace = session.scalar(select(AgentTrace))
+            assert trace is not None and trace.agent_id == "AG01_ResearchInsight"
+            assert count(session, PendingUpdate) == 1
+            formal_object_count = session.scalar(
+                select(func.count()).select_from(ProjectObject).where(ProjectObject.object_collection != "version_history")
+            )
+            assert formal_object_count == 0
+    finally:
+        engine.dispose()
+
+
+def test_page_exposes_all_four_fixed_demo_agent_controls(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    client, engine, _session_factory = build_client(tmp_path, offline_client)
+    try:
+        response = client.get("/")
+
+        assert response.status_code == 200
+        page = response.text
+        for control_id in ("run-ag01-demo", "run-ag02", "run-ag03", "run-ag04"):
+            assert control_id in page
+        assert "待确认更新" in page
+        assert "填充固定 Demo 项目资料" in page
     finally:
         engine.dispose()
 

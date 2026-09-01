@@ -28,6 +28,7 @@ from app.schemas.project import ProjectProfileUpdate
 from app.schemas.router import RouterDecisionStatus, RouterRouteTarget, RoutingInput
 from app.services.ag01_execution import execute_ag01_request
 from app.services.context_resolution import resolve_project_context
+from app.services.demo_agents import build_demo_agent_request, get_demo_agent_spec
 from app.services.request_preparation import prepare_ag01_request
 
 
@@ -60,6 +61,23 @@ class ResearchInsightRequest(BaseModel):
     @field_validator("session_id", "user_query")
     @classmethod
     def require_non_blank_text(cls, value: str) -> str:
+        normalized_value = value.strip()
+        if not normalized_value:
+            raise ValueError("must be a non-empty string")
+        return normalized_value
+
+
+class DemoAgentRequest(BaseModel):
+    """Page-only control for an explicit fixed AG01--AG04 demo template."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    requested_language: str = "zh-CN"
+
+    @field_validator("session_id")
+    @classmethod
+    def require_non_blank_session_id(cls, value: str) -> str:
         normalized_value = value.strip()
         if not normalized_value:
             raise ValueError("must be a non-empty string")
@@ -245,6 +263,9 @@ def create_projects_router() -> APIRouter:
         refreshed_context = repository.get_project_context(project_id)
         return {
             "call_state": execution.call_result.call_state.value,
+            "failure_category": (execution.call_result.failure_category.value if execution.call_result.failure_category else None),
+            "http_status": execution.call_result.http_status,
+            "correlation_checks": execution.call_result.correlation_checks,
             "response_status": response.status.value if response is not None else None,
             "summary_text": response.summary_text if response is not None else None,
             "artifact_count": len(response.artifacts) if response is not None else 0,
@@ -257,6 +278,91 @@ def create_projects_router() -> APIRouter:
             "new_pending_count": len(execution.staged_update_ids),
             "pending_update_count": len(repository.list_pending_updates(project_id)),
             "project_version": refreshed_context.project_version if refreshed_context is not None else project_context.project_version,
+            "ai_generated_notice": _AI_GENERATED_NOTICE,
+        }
+
+    @router.post("/{project_id}/demo-agents/{agent_key}", response_model=None)
+    def run_demo_agent(
+        project_id: ProjectId,
+        agent_key: str,
+        body: DemoAgentRequest,
+        request: Request,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        """Run one explicit AG01--AG04 fixed template and stage, never auto-write, proposals."""
+        spec = get_demo_agent_spec(agent_key)
+        if spec is None:
+            return _error_response(
+                [
+                    ErrorItem(
+                        error_code=ErrorCode.UNSUPPORTED_TASK_TYPE,
+                        message="The requested fixed demo Agent is unavailable.",
+                        field="agent_key",
+                        recoverable=True,
+                        suggested_action="Select AG01, AG02, AG03, or AG04 from the fixed Demo controls.",
+                    )
+                ],
+                status_code=404,
+            )
+        repository = ProjectMemoryRepository(session)
+        project_context = repository.get_project_context(project_id)
+        context_snapshot = repository.get_context_snapshot(project_id)
+        if project_context is None or context_snapshot is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+
+        agent_request = build_demo_agent_request(
+            spec,
+            project_context,
+            context_snapshot,
+            session_id=body.session_id,
+            requested_language=body.requested_language,
+        )
+        client, close_client = request.app.state.demo_agent_client_lease_factory(spec)
+        try:
+            execution = execute_ag01_request(
+                agent_request,
+                client=client,
+                repository=repository,
+                session=session,
+                agent_id=spec.agent_id,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            return _error_response([_safe_demo_execution_failure_error()], status_code=500)
+        finally:
+            if close_client is not None:
+                close_client()
+
+        response = execution.call_result.agent_response
+        combined_errors = [*execution.errors]
+        if response is not None:
+            combined_errors.extend(response.errors)
+        refreshed_context = repository.get_project_context(project_id)
+        return {
+            "agent_key": spec.key,
+            "agent_title": spec.title,
+            "template_input": spec.input_summary,
+            "expected_outputs": spec.output_summary,
+            "call_state": execution.call_result.call_state.value,
+            "failure_category": (execution.call_result.failure_category.value if execution.call_result.failure_category else None),
+            "http_status": execution.call_result.http_status,
+            "correlation_checks": execution.call_result.correlation_checks,
+            "response_status": response.status.value if response is not None else None,
+            "summary_text": response.summary_text if response is not None else None,
+            "artifacts": _display_artifacts(response),
+            "artifact_count": len(response.artifacts) if response is not None else 0,
+            "evidence_count": len(response.evidence) if response is not None else 0,
+            "memory_update_count": len(response.memory_updates) if response is not None else 0,
+            "warning_count": len(response.warnings) if response is not None else 0,
+            "error_count": len(combined_errors),
+            "warnings": [warning.model_dump(mode="json") for warning in (response.warnings if response else [])],
+            "errors": _safe_errors(combined_errors),
+            "new_pending_count": len(execution.staged_update_ids),
+            "pending_update_count": len(repository.list_pending_updates(project_id)),
+            "project_version": (
+                refreshed_context.project_version if refreshed_context is not None else project_context.project_version
+            ),
             "ai_generated_notice": _AI_GENERATED_NOTICE,
         }
 
@@ -422,6 +528,17 @@ def _safe_execution_failure_error() -> ErrorItem:
     )
 
 
+def _safe_demo_execution_failure_error() -> ErrorItem:
+    """Keep specialist-call exceptions, envelopes, and configuration out of browser output."""
+    return ErrorItem(
+        error_code=ErrorCode.SUBFLOW_FAILED,
+        message="固定 Demo Agent 执行未完成。",
+        field=None,
+        recoverable=True,
+        suggested_action="检查固定 Demo 输入条件后再显式调用。",
+    )
+
+
 def _missing_research_info_error(missing_fields: list[str]) -> ErrorItem:
     """Give the page one public, actionable error when Router only supplied field paths."""
     return ErrorItem(
@@ -436,6 +553,22 @@ def _missing_research_info_error(missing_fields: list[str]) -> ErrorItem:
 def _safe_errors(errors: list[ErrorItem] | tuple[ErrorItem, ...]) -> list[dict]:
     """Serialize only public ErrorItem fields for page display."""
     return [error.model_dump(mode="json") for error in errors]
+
+
+def _display_artifacts(response) -> list[dict]:
+    """Project only public Agent artifacts for a text-only, injection-safe result card."""
+    if response is None:
+        return []
+    return [
+        {
+            "artifact_type": artifact.artifact_type.value,
+            "title": artifact.title,
+            "summary": artifact.summary,
+            "content": artifact.content,
+            "structured_data": artifact.structured_data,
+        }
+        for artifact in response.artifacts
+    ]
 
 
 def _project_review_payload(review) -> dict:

@@ -792,6 +792,12 @@ class ProjectMemoryRepository:
             "claims": ("claim_id", "ClaimItem"),
             "research_questions": ("research_question_id", "ResearchQuestion"),
             "candidate_innovations": ("innovation_id", "CandidateInnovation"),
+            "hypotheses": ("hypothesis_id", "ResearchHypothesis"),
+            "experiment_plans": ("experiment_plan_id", "ExperimentPlan"),
+            "evaluation_metrics": ("metric_id", "EvaluationMetric"),
+            "results": ("result_id", "Result"),
+            "conclusions": ("conclusion_id", "Conclusion"),
+            "academic_materials": ("academic_material_id", "AcademicMaterial"),
         }
         if memory_update.operation.value != "append":
             raise UnsupportedMemoryUpdateError("Only MemoryUpdate.operation='append' is supported.")

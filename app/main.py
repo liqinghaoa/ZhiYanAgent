@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.api.routes.health import create_health_router
 from app.api.routes.projects import create_projects_router
 from app.api.routes.web import create_web_router
-from app.api.dependencies import Ag01ClientLeaseFactory, create_ag01_client_lease_factory
+from app.api.dependencies import (
+    Ag01ClientLeaseFactory,
+    DemoAgentClientLeaseFactory,
+    create_ag01_client_lease_factory,
+    create_demo_agent_client_lease_factory,
+)
 from app.core.config import Settings, get_settings
 from app.persistence.database import create_engine_from_settings, create_session_factory
 from app.services.router import DeterministicRouter
@@ -21,6 +26,7 @@ def create_app(
     settings: Settings | None = None,
     session_factory: sessionmaker[Session] | None = None,
     ag01_client_lease_factory: Ag01ClientLeaseFactory | None = None,
+    demo_agent_client_lease_factory: DemoAgentClientLeaseFactory | None = None,
 ) -> FastAPI:
     """Create the local web entry without migrations, Agent calls, or startup database work."""
     active_settings = settings or get_settings()
@@ -36,6 +42,9 @@ def create_app(
     )
     application.state.ag01_client_lease_factory = (
         ag01_client_lease_factory or create_ag01_client_lease_factory(active_settings)
+    )
+    application.state.demo_agent_client_lease_factory = (
+        demo_agent_client_lease_factory or create_demo_agent_client_lease_factory(active_settings)
     )
     application.state.router = DeterministicRouter()
     application.include_router(create_health_router(active_settings.app_env))
