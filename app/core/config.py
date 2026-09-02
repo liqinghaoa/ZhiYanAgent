@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     )
     spark_router_model: str | None = Field(default=None, validation_alias="SPARK_ROUTER_MODEL")
     spark_router_temperature: float | None = Field(default=None, validation_alias="SPARK_ROUTER_TEMPERATURE")
+    spark_router_timeout_seconds: int = Field(default=30, ge=1, validation_alias="SPARK_ROUTER_TIMEOUT_SECONDS")
 
     def ag01_missing_variable_names(self) -> tuple[str, ...]:
         """List only missing names; credential values are never returned."""

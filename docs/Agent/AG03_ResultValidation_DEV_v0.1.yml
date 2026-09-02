@@ -1133,7 +1133,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 168
+    height: 126
     position:
       x: 1646.3366951394005
       y: 416.71682274943913
@@ -1201,7 +1201,7 @@ flowData:
   - id: ifly-code::9516b0d3-7fba-482c-8b5a-27046c2f8dff
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 2132.029686033051
       y: 333.58859930802595
@@ -2965,22 +2965,89 @@ flowData:
           default: ''
       nodeParam:
         uid: '21545866077'
-        code: |-
+        code: |
           # -*- coding: utf-8 -*-
 
           import json
-          import re
           from datetime import datetime, timezone
+
+
+          ERROR_CODES = {
+              "E100_INVALID_REQUEST", "E101_MISSING_REQUIRED_FIELD",
+              "E102_SCHEMA_VALIDATION_FAILED", "E103_UNSUPPORTED_TASK_TYPE",
+              "E200_PROJECT_NOT_FOUND", "E201_PROJECT_VERSION_CONFLICT",
+              "E202_OBJECT_NOT_FOUND", "E203_OBJECT_STATUS_NOT_ALLOWED",
+              "E300_AGENT_UNAVAILABLE", "E301_WORKFLOW_TIMEOUT",
+              "E302_SUBFLOW_FAILED", "E303_TOOL_FAILED",
+              "E400_NO_RELEVANT_EVIDENCE", "E401_CITATION_VALIDATION_FAILED",
+              "E402_INSUFFICIENT_EVIDENCE", "E500_SENSITIVE_DATA_REJECTED",
+              "E501_OUT_OF_SCOPE"
+          }
+
+          RESPONSE_STATUSES = {
+              "success", "partial_success", "need_user_input", "failed", "blocked"
+          }
 
 
           def loads(value, default):
               if isinstance(value, (dict, list)):
                   return value
-
+              if not isinstance(value, str) or not value.strip():
+                  return default
               try:
                   return json.loads(value)
               except Exception:
                   return default
+
+
+          def safe_id_list(value):
+              if not isinstance(value, list):
+                  return []
+              result = []
+              for item in value:
+                  text = str(item).strip()
+                  head, separator, tail = text.partition("-")
+                  if text and separator and head.isupper() and tail:
+                      result.append(text)
+              return result
+
+
+          def normalize_error(item):
+              if not isinstance(item, dict):
+                  item = {}
+              code = str(
+                  item.get("error_code") or item.get("code")
+                  or "E102_SCHEMA_VALIDATION_FAILED"
+              )
+              if code not in ERROR_CODES:
+                  code = "E102_SCHEMA_VALIDATION_FAILED"
+              return {
+                  "error_code": code,
+                  "message": str(item.get("message") or "AG03 request validation failed."),
+                  "field": str(item["field"]) if item.get("field") is not None else None,
+                  "recoverable": bool(item.get("recoverable", True)),
+                  "suggested_action": (
+                      str(item["suggested_action"])
+                      if item.get("suggested_action") is not None else None
+                  ),
+              }
+
+
+          def normalize_warning(item):
+              if not isinstance(item, dict):
+                  item = {}
+              return {
+                  "warning_code": str(
+                      item.get("warning_code") or item.get("code")
+                      or "W399_GENERAL_WARNING"
+                  ),
+                  "message": str(item.get("message") or "AG03 request warning."),
+                  "affected_object_ids": safe_id_list(item.get("affected_object_ids")),
+                  "suggested_action": (
+                      str(item["suggested_action"])
+                      if item.get("suggested_action") is not None else None
+                  ),
+              }
 
 
           def main(
@@ -2991,64 +3058,36 @@ flowData:
               desired_status,
               failure_summary,
               errors_json,
-              warnings_json
+              warnings_json,
           ):
-              now = datetime.now(
-                  timezone.utc
-              )
+              now = datetime.now(timezone.utc)
+              status = str(desired_status or "failed")
+              if status not in RESPONSE_STATUSES:
+                  status = "failed"
 
-              status = desired_status or "failed"
-
-              summary = (
-                  failure_summary
-                  or "AG03未能完成结果分析与结论验证。"
-              )
-
+              summary = str(failure_summary or "AG03 request validation failed.")
               summary += (
-                  " 本内容由AI辅助生成，仅供科研参考，"
-                  "需由研究人员结合原始结果和专业判断进行复核。"
+                  " This content was generated with AI assistance and is for research "
+                  "reference only; researchers must review the original materials."
               )
 
-              errors = loads(errors_json, [])
-              warnings = loads(warnings_json, [])
-              response_task_type = "result_validation"
-
-              for item in errors:
-                  if not isinstance(item, dict):
-                      continue
-                  if item.get("error_code") != "E103_UNSUPPORTED_TASK_TYPE":
-                      continue
-                  actual_task_type = (
-                      item.get("actual_value")
-                      or item.get("received_task_type")
-                      or item.get("request_task_type")
-                  )
-                  if not actual_task_type:
-                      match = re.search(
-                          r"task_type\s*[=:：]\s*([A-Za-z0-9_-]+)",
-                          str(item.get("message") or "")
-                      )
-                      if match:
-                          actual_task_type = match.group(1)
-                  if actual_task_type:
-                      response_task_type = str(actual_task_type)
-                  break
+              errors = [normalize_error(item) for item in loads(errors_json, [])]
+              warnings = [normalize_warning(item) for item in loads(warnings_json, [])]
+              try:
+                  version = int(base_project_version or 0)
+              except Exception:
+                  version = 0
 
               response = {
                   "schema_version": "1.0.0",
-                  "response_id": (
-                      "RSP-AG03-"
-                      + now.strftime("%Y%m%d%H%M%S%f")
-                  ),
+                  "response_id": "RSP-AG03-" + now.strftime("%Y%m%d%H%M%S%f"),
                   "request_id": str(request_id or ""),
                   "trace_id": str(trace_id or ""),
                   "project_id": str(project_id or ""),
-                  "base_project_version": int(
-                      base_project_version or 0
-                  ),
+                  "base_project_version": version,
                   "agent_id": "AG03_ResultValidation",
                   "agent_version": "0.1.0-dev",
-                  "task_type": response_task_type,
+                  "task_type": "result_validation",
                   "status": status,
                   "summary_text": summary,
                   "artifacts": [],
@@ -3061,19 +3100,17 @@ flowData:
                       "schema_valid": True,
                       "citation_check": "not_required",
                       "evidence_coverage": None,
-                      "needs_human_review": True
+                      "needs_human_review": True,
                   },
-                  "created_at": now.isoformat()
+                  "created_at": now.isoformat(),
               }
 
               return {
                   "response_json": json.dumps(
-                      response,
-                      ensure_ascii=False,
-                      separators=(",", ":")
+                      response, ensure_ascii=False, separators=(",", ":")
                   ),
                   "summary_text": summary,
-                  "status": status
+                  "status": status,
               }
         appId: 12a0a7e2
         codeErrMsg: ''
@@ -3084,7 +3121,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 216
+    height: 174
     position:
       x: 2510.7574705219977
       y: 423.41142788443716
@@ -3325,21 +3362,111 @@ flowData:
           default: ''
       nodeParam:
         uid: '21545866077'
-        code: |-
+        code: |+
           # -*- coding: utf-8 -*-
+          """N91_PACKAGE_TOOL_ERROR: public failure response wrapper for AG03."""
 
           import json
           from datetime import datetime, timezone
 
 
+          ERROR_CODES = {
+              "E100_INVALID_REQUEST",
+              "E101_MISSING_REQUIRED_FIELD",
+              "E102_SCHEMA_VALIDATION_FAILED",
+              "E103_UNSUPPORTED_TASK_TYPE",
+              "E200_PROJECT_NOT_FOUND",
+              "E201_PROJECT_VERSION_CONFLICT",
+              "E202_OBJECT_NOT_FOUND",
+              "E203_OBJECT_STATUS_NOT_ALLOWED",
+              "E300_AGENT_UNAVAILABLE",
+              "E301_WORKFLOW_TIMEOUT",
+              "E302_SUBFLOW_FAILED",
+              "E303_TOOL_FAILED",
+              "E400_NO_RELEVANT_EVIDENCE",
+              "E401_CITATION_VALIDATION_FAILED",
+              "E402_INSUFFICIENT_EVIDENCE",
+              "E500_SENSITIVE_DATA_REJECTED",
+              "E501_OUT_OF_SCOPE",
+          }
+
+          RESPONSE_STATUSES = {
+              "success",
+              "partial_success",
+              "need_user_input",
+              "failed",
+              "blocked",
+          }
+
+
           def loads(value, default):
+              """Parse JSON input while keeping malformed tool diagnostics isolated."""
               if isinstance(value, (dict, list)):
                   return value
-
-              try:
-                  return json.loads(value)
-              except Exception:
+              if not isinstance(value, str) or not value.strip():
                   return default
+              try:
+                  parsed = json.loads(value)
+              except (TypeError, ValueError, json.JSONDecodeError):
+                  return default
+              return parsed
+
+
+          def safe_id_list(value):
+              """Keep only public-looking IDs; never expose arbitrary tool metadata."""
+              if not isinstance(value, list):
+                  return []
+              result = []
+              for item in value:
+                  text = str(item).strip()
+                  head, separator, tail = text.partition("-")
+                  if text and separator and head.isupper() and tail:
+                      result.append(text)
+              return result
+
+
+          def normalize_error(item):
+              """Map an internal tool error to the public ErrorItem shape."""
+              if not isinstance(item, dict):
+                  item = {}
+              code = str(
+                  item.get("error_code")
+                  or item.get("code")
+                  or "E303_TOOL_FAILED"
+              )
+              if code not in ERROR_CODES:
+                  code = "E102_SCHEMA_VALIDATION_FAILED"
+              return {
+                  "error_code": code,
+                  "message": str(item.get("message") or "AG03结果解析工具调用失败。"),
+                  "field": str(item["field"]) if item.get("field") is not None else None,
+                  "recoverable": bool(item.get("recoverable", True)),
+                  "suggested_action": (
+                      str(item["suggested_action"])
+                      if item.get("suggested_action") is not None
+                      else None
+                  ),
+              }
+
+
+          def normalize_warning(item):
+              """Map an internal tool warning to the public WarningItem shape."""
+              if not isinstance(item, dict):
+                  item = {}
+              return {
+                  "warning_code": str(
+                      item.get("warning_code")
+                      or item.get("code")
+                      or "W399_GENERAL_WARNING"
+                  ),
+                  "message": str(item.get("message") or "AG03结果解析工具产生警告。"),
+                  "affected_object_ids": safe_id_list(item.get("affected_object_ids")),
+                  "suggested_action": (
+                      str(item["suggested_action"])
+                      if item.get("suggested_action") is not None
+                      else None
+                  ),
+              }
 
 
           def main(
@@ -3350,36 +3477,39 @@ flowData:
               desired_status,
               failure_summary,
               errors_json,
-              warnings_json
+              warnings_json,
           ):
-              now = datetime.now(
-                  timezone.utc
+              """Return the N91 tool-error result using the public response contract."""
+              now = datetime.now(timezone.utc)
+              status = str(desired_status or "failed")
+              if status not in RESPONSE_STATUSES:
+                  status = "failed"
+
+              summary = str(
+                  failure_summary or "AG03结果解析工具未能产生可分析结果。"
               )
-
-              status = desired_status or "failed"
-
-              summary = (
-                  failure_summary
-                  or "AG03未能完成结果分析与结论验证。"
-              )
-
               summary += (
-                  " 本内容由AI辅助生成，仅供科研参考，"
-                  "需由研究人员结合原始结果和专业判断进行复核。"
+                  " 本内容由AI辅助生成，仅供科研参考，需由研究人员结合原始结果和专业判断进行复核。"
               )
+
+              errors_value = loads(errors_json, [])
+              warnings_value = loads(warnings_json, [])
+              errors = [normalize_error(item) for item in errors_value]
+              warnings = [normalize_warning(item) for item in warnings_value]
+              try:
+                  version = int(base_project_version)
+              except (TypeError, ValueError):
+                  version = 1
+              if version < 1:
+                  version = 1
 
               response = {
                   "schema_version": "1.0.0",
-                  "response_id": (
-                      "RSP-AG03-"
-                      + now.strftime("%Y%m%d%H%M%S%f")
-                  ),
+                  "response_id": "RSP-AG03-" + now.strftime("%Y%m%d%H%M%S%f"),
                   "request_id": str(request_id or ""),
                   "trace_id": str(trace_id or ""),
                   "project_id": str(project_id or ""),
-                  "base_project_version": int(
-                      base_project_version or 0
-                  ),
+                  "base_project_version": version,
                   "agent_id": "AG03_ResultValidation",
                   "agent_version": "0.1.0-dev",
                   "task_type": "result_validation",
@@ -3388,27 +3518,28 @@ flowData:
                   "artifacts": [],
                   "evidence": [],
                   "memory_updates": [],
-                  "warnings": loads(warnings_json, []),
-                  "errors": loads(errors_json, []),
+                  "warnings": warnings,
+                  "errors": errors,
                   "next_actions": [],
                   "quality": {
                       "schema_valid": True,
                       "citation_check": "not_required",
                       "evidence_coverage": None,
-                      "needs_human_review": True
+                      "needs_human_review": True,
                   },
-                  "created_at": now.isoformat()
+                  "created_at": now.isoformat(),
               }
 
               return {
                   "response_json": json.dumps(
                       response,
                       ensure_ascii=False,
-                      separators=(",", ":")
+                      separators=(",", ":"),
                   ),
                   "summary_text": summary,
-                  "status": status
+                  "status": status,
               }
+
         appId: 12a0a7e2
         codeErrMsg: ''
       icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
@@ -3417,7 +3548,7 @@ flowData:
   - id: ifly-code::77568708-520e-480c-ba2d-4c4eae50d025
     selected: false
     width: 340
-    height: 142
+    height: 100
     position:
       x: 2936.225195955037
       y: 412.04669783700024
@@ -3536,8 +3667,8 @@ flowData:
   - id: knowledge-base::c0e7617a-fad6-4960-864d-ea91641e35a4
     dragging: false
     selected: false
-    width: 256
-    height: 166
+    width: 298
+    height: 124
     position:
       x: 3431.258436673566
       y: 409.24462288953686
@@ -6995,21 +7126,93 @@ flowData:
           default: ''
       nodeParam:
         uid: '21545866077'
-        code: |-
+        code: |
           # -*- coding: utf-8 -*-
+          """N92_PACKAGE_OUTPUT_ERROR: final public failure wrapper for AG03."""
 
           import json
           from datetime import datetime, timezone
 
 
+          ERROR_CODES = {
+              "E100_INVALID_REQUEST", "E101_MISSING_REQUIRED_FIELD",
+              "E102_SCHEMA_VALIDATION_FAILED", "E103_UNSUPPORTED_TASK_TYPE",
+              "E200_PROJECT_NOT_FOUND", "E201_PROJECT_VERSION_CONFLICT",
+              "E202_OBJECT_NOT_FOUND", "E203_OBJECT_STATUS_NOT_ALLOWED",
+              "E300_AGENT_UNAVAILABLE", "E301_WORKFLOW_TIMEOUT",
+              "E302_SUBFLOW_FAILED", "E303_TOOL_FAILED",
+              "E400_NO_RELEVANT_EVIDENCE", "E401_CITATION_VALIDATION_FAILED",
+              "E402_INSUFFICIENT_EVIDENCE", "E500_SENSITIVE_DATA_REJECTED",
+              "E501_OUT_OF_SCOPE",
+          }
+          RESPONSE_STATUSES = {
+              "success", "partial_success", "need_user_input", "failed", "blocked"
+          }
+
+
           def loads(value, default):
               if isinstance(value, (dict, list)):
                   return value
-
+              if not isinstance(value, str) or not value.strip():
+                  return default
               try:
                   return json.loads(value)
-              except Exception:
+              except (TypeError, ValueError, json.JSONDecodeError):
                   return default
+
+
+          def safe_id_list(value):
+              if not isinstance(value, list):
+                  return []
+              result = []
+              for item in value:
+                  text = str(item).strip()
+                  head, separator, tail = text.partition("-")
+                  if text and separator and head.isupper() and tail:
+                      result.append(text)
+              return result
+
+
+          def normalize_error(item):
+              if not isinstance(item, dict):
+                  item = {}
+              code = str(
+                  item.get("error_code")
+                  or item.get("code")
+                  or "E102_SCHEMA_VALIDATION_FAILED"
+              )
+              if code not in ERROR_CODES:
+                  code = "E102_SCHEMA_VALIDATION_FAILED"
+              return {
+                  "error_code": code,
+                  "message": str(item.get("message") or "AG03输出未通过专业校验。"),
+                  "field": str(item["field"]) if item.get("field") is not None else None,
+                  "recoverable": bool(item.get("recoverable", True)),
+                  "suggested_action": (
+                      str(item["suggested_action"])
+                      if item.get("suggested_action") is not None
+                      else None
+                  ),
+              }
+
+
+          def normalize_warning(item):
+              if not isinstance(item, dict):
+                  item = {}
+              return {
+                  "warning_code": str(
+                      item.get("warning_code")
+                      or item.get("code")
+                      or "W399_GENERAL_WARNING"
+                  ),
+                  "message": str(item.get("message") or "AG03输出校验产生警告。"),
+                  "affected_object_ids": safe_id_list(item.get("affected_object_ids")),
+                  "suggested_action": (
+                      str(item["suggested_action"])
+                      if item.get("suggested_action") is not None
+                      else None
+                  ),
+              }
 
 
           def main(
@@ -7020,36 +7223,43 @@ flowData:
               desired_status,
               failure_summary,
               errors_json,
-              warnings_json
+              warnings_json,
           ):
-              now = datetime.now(
-                  timezone.utc
+              now = datetime.now(timezone.utc)
+              status = str(desired_status or "failed")
+              if status not in RESPONSE_STATUSES:
+                  status = "failed"
+              summary = str(
+                  failure_summary or "AG03分析结果经过自动修复后仍未通过专业校验。"
               )
-
-              status = desired_status or "failed"
-
-              summary = (
-                  failure_summary
-                  or "AG03未能完成结果分析与结论验证。"
-              )
-
               summary += (
-                  " 本内容由AI辅助生成，仅供科研参考，"
-                  "需由研究人员结合原始结果和专业判断进行复核。"
+                  " 本内容由AI辅助生成，仅供科研参考，需由研究人员结合原始结果和专业判断进行复核。"
               )
-
+              raw_errors = loads(errors_json, [])
+              raw_warnings = loads(warnings_json, [])
+              errors = [normalize_error(item) for item in raw_errors]
+              warnings = [normalize_warning(item) for item in raw_warnings]
+              if not errors:
+                  errors = [{
+                      "error_code": "E102_SCHEMA_VALIDATION_FAILED",
+                      "message": "AG03输出未通过专业校验。",
+                      "field": None,
+                      "recoverable": True,
+                      "suggested_action": "请检查最终响应包装和结果校验节点后重试。",
+                  }]
+              try:
+                  version = int(base_project_version)
+              except (TypeError, ValueError):
+                  version = 1
+              if version < 1:
+                  version = 1
               response = {
                   "schema_version": "1.0.0",
-                  "response_id": (
-                      "RSP-AG03-"
-                      + now.strftime("%Y%m%d%H%M%S%f")
-                  ),
+                  "response_id": "RSP-AG03-" + now.strftime("%Y%m%d%H%M%S%f"),
                   "request_id": str(request_id or ""),
                   "trace_id": str(trace_id or ""),
                   "project_id": str(project_id or ""),
-                  "base_project_version": int(
-                      base_project_version or 0
-                  ),
+                  "base_project_version": version,
                   "agent_id": "AG03_ResultValidation",
                   "agent_version": "0.1.0-dev",
                   "task_type": "result_validation",
@@ -7058,26 +7268,23 @@ flowData:
                   "artifacts": [],
                   "evidence": [],
                   "memory_updates": [],
-                  "warnings": loads(warnings_json, []),
-                  "errors": loads(errors_json, []),
+                  "warnings": warnings,
+                  "errors": errors,
                   "next_actions": [],
                   "quality": {
                       "schema_valid": True,
                       "citation_check": "not_required",
                       "evidence_coverage": None,
-                      "needs_human_review": True
+                      "needs_human_review": True,
                   },
-                  "created_at": now.isoformat()
+                  "created_at": now.isoformat(),
               }
-
               return {
                   "response_json": json.dumps(
-                      response,
-                      ensure_ascii=False,
-                      separators=(",", ":")
+                      response, ensure_ascii=False, separators=(",", ":")
                   ),
                   "summary_text": summary,
-                  "status": status
+                  "status": status,
               }
         appId: 12a0a7e2
         codeErrMsg: ''
@@ -7144,7 +7351,7 @@ flowData:
     dragging: false
     selected: false
     width: 358
-    height: 116
+    height: 74
     position:
       x: 8757.296087467372
       y: 312.5158914262313
@@ -7194,7 +7401,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 9211.014791717449
       y: 281.61748504360946
@@ -8165,7 +8372,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 9749.297555541016
       y: 271.86009355436045
@@ -8378,21 +8585,313 @@ flowData:
         required: false
       nodeParam:
         uid: '21545866077'
-        code: |-
+        code: |+
           # -*- coding: utf-8 -*-
+          """N12_PACKAGE_SUCCESS: final public AgentResponse wrapper for AG03."""
 
           import json
           from datetime import datetime, timezone
 
 
+          ALLOWED_STATUSES = {
+              "success", "partial_success", "need_user_input", "failed", "blocked"
+          }
+          ERROR_CODES = {
+              "E100_INVALID_REQUEST", "E101_MISSING_REQUIRED_FIELD",
+              "E102_SCHEMA_VALIDATION_FAILED", "E103_UNSUPPORTED_TASK_TYPE",
+              "E200_PROJECT_NOT_FOUND", "E201_PROJECT_VERSION_CONFLICT",
+              "E202_OBJECT_NOT_FOUND", "E203_OBJECT_STATUS_NOT_ALLOWED",
+              "E300_AGENT_UNAVAILABLE", "E301_WORKFLOW_TIMEOUT",
+              "E302_SUBFLOW_FAILED", "E303_TOOL_FAILED",
+              "E400_NO_RELEVANT_EVIDENCE", "E401_CITATION_VALIDATION_FAILED",
+              "E402_INSUFFICIENT_EVIDENCE", "E500_SENSITIVE_DATA_REJECTED",
+              "E501_OUT_OF_SCOPE"
+          }
+          ARTIFACT_TYPES = {
+              "result_summary_table", "statistical_test_report", "figure",
+              "conclusion_validation_report", "supplementary_experiment_plan"
+          }
+          OBJECT_STATUSES = {
+              "draft", "proposed", "user_confirmed", "expert_confirmed", "validated",
+              "partially_supported", "unsupported", "rejected", "superseded", "archived"
+          }
+          CONFIRMATION_STATUSES = {
+              "not_required", "pending_user", "user_confirmed", "pending_expert",
+              "expert_confirmed", "rejected"
+          }
+          MEMORY_OPERATIONS = {
+              "append", "update", "change_status", "supersede", "archive", "link"
+          }
+          TASK_TYPES = {
+              "research_insight", "experiment_design", "result_validation",
+              "academic_output", "project_review", "unknown"
+          }
+          EVIDENCE_LEVELS = {
+              "A_authoritative", "B_peer_reviewed", "C_project_material", "D_unverified"
+          }
+          CONTENT_NATURES = {
+              "document_fact", "cross_source_inference", "agent_suggestion",
+              "user_confirmation", "expert_confirmation", "insufficient_evidence"
+          }
+          EVIDENCE_RELATIONS = {
+              "supports", "partially_supports", "contradicts", "does_not_address", "uncertain"
+          }
+
+
           def loads(value, default):
               if isinstance(value, (dict, list)):
                   return value
-
+              if not isinstance(value, str) or not value.strip():
+                  return default
               try:
                   return json.loads(value)
-              except Exception:
+              except (TypeError, ValueError, json.JSONDecodeError):
                   return default
+
+
+          def as_list(value):
+              return value if isinstance(value, list) else []
+
+
+          def valid_id(value, prefix=None):
+              text = str(value or "").strip()
+              head, separator, tail = text.partition("-")
+              if not separator or not head.isupper() or not tail:
+                  return False
+              return prefix is None or text.startswith(prefix)
+
+
+          def valid_timestamp(value):
+              if value in (None, ""):
+                  return None
+              text = str(value)
+              try:
+                  datetime.fromisoformat(text.replace("Z", "+00:00"))
+              except (TypeError, ValueError):
+                  return None
+              return text
+
+
+          def string_list(value, prefix=None, contract_ids=False):
+              result = []
+              for item in as_list(value):
+                  text = str(item).strip()
+                  if text and (prefix is None or text.startswith(prefix)):
+                      if not contract_ids or valid_id(text, prefix):
+                          result.append(text)
+              return result
+
+
+          def normalized_file_ref(value):
+              if not isinstance(value, dict):
+                  return None
+              required = ["file_id", "file_name", "mime_type", "file_url", "privacy_level", "purpose"]
+              if any(value.get(key) in (None, "") for key in required):
+                  return None
+              if not valid_id(value["file_id"], "FILE-"):
+                  return None
+              if value["privacy_level"] not in {"public", "internal", "deidentified", "sensitive_rejected"}:
+                  return None
+              uploaded_at = valid_timestamp(value.get("uploaded_at"))
+              if value.get("uploaded_at") is not None and uploaded_at is None:
+                  return None
+              return {
+                  "file_id": str(value["file_id"]),
+                  "file_name": str(value["file_name"]),
+                  "mime_type": str(value["mime_type"]),
+                  "file_url": str(value["file_url"]),
+                  "source_type": str(value["source_type"]) if value.get("source_type") is not None else None,
+                  "privacy_level": value["privacy_level"],
+                  "purpose": str(value["purpose"]),
+                  "uploaded_at": uploaded_at,
+                  "metadata": value.get("metadata") if isinstance(value.get("metadata"), dict) else {},
+              }
+
+
+          def normalized_warning(item):
+              if not isinstance(item, dict):
+                  item = {}
+              return {
+                  "warning_code": str(item.get("warning_code") or item.get("code") or "W399_GENERAL_WARNING"),
+                  "message": str(item.get("message") or "AG03 generated a warning."),
+                  "affected_object_ids": string_list(item.get("affected_object_ids"), contract_ids=True),
+                  "suggested_action": str(item["suggested_action"]) if item.get("suggested_action") is not None else None,
+              }
+
+
+          def normalized_error(item):
+              if not isinstance(item, dict):
+                  item = {}
+              code = str(item.get("error_code") or item.get("code") or "E102_SCHEMA_VALIDATION_FAILED")
+              if code not in ERROR_CODES:
+                  code = "E102_SCHEMA_VALIDATION_FAILED"
+              return {
+                  "error_code": code,
+                  "message": str(item.get("message") or "AG03 output validation failed."),
+                  "field": str(item["field"]) if item.get("field") is not None else None,
+                  "recoverable": bool(item.get("recoverable", True)),
+                  "suggested_action": str(item["suggested_action"]) if item.get("suggested_action") is not None else None,
+              }
+
+
+          def normalized_artifact(item):
+              if not isinstance(item, dict):
+                  return None
+              required = [
+                  "artifact_id", "artifact_type", "title", "content_type", "summary",
+                  "structured_data", "source_agent", "source_agent_version",
+                  "object_status", "confirmation_status", "created_at", "version"
+              ]
+              if any(item.get(key) in (None, "") for key in required):
+                  return None
+              if not valid_id(item["artifact_id"], "ART-") or item["artifact_type"] not in ARTIFACT_TYPES:
+                  return None
+              if item["object_status"] not in OBJECT_STATUSES or item["confirmation_status"] not in CONFIRMATION_STATUSES:
+                  return None
+              if not isinstance(item["structured_data"], dict):
+                  return None
+              created_at = valid_timestamp(item["created_at"])
+              if created_at is None:
+                  return None
+              try:
+                  version = int(item["version"])
+              except (TypeError, ValueError):
+                  return None
+              if version < 1:
+                  return None
+              return {
+                  "artifact_id": str(item["artifact_id"]),
+                  "artifact_type": item["artifact_type"],
+                  "title": str(item["title"]),
+                  "content_type": str(item["content_type"]),
+                  "summary": str(item["summary"]),
+                  "content": item.get("content"),
+                  "structured_data": item["structured_data"],
+                  "file_ref": normalized_file_ref(item.get("file_ref")),
+                  "source_agent": str(item["source_agent"]),
+                  "source_agent_version": str(item["source_agent_version"]),
+                  "object_status": item["object_status"],
+                  "confirmation_status": item["confirmation_status"],
+                  "evidence_ids": string_list(item.get("evidence_ids"), "EVD-", True),
+                  "created_at": created_at,
+                  "version": version,
+              }
+
+
+          def normalized_evidence(item):
+              if not isinstance(item, dict):
+                  return None
+              required = [
+                  "evidence_id", "source_id", "source_type", "evidence_level", "title",
+                  "authors", "evidence_summary", "content_nature", "relation",
+                  "verification_status", "access_status", "created_by", "created_at"
+              ]
+              if any(item.get(key) is None for key in required):
+                  return None
+              if not valid_id(item["evidence_id"], "EVD-") or not valid_id(item["source_id"], "SRC-"):
+                  return None
+              if not isinstance(item["authors"], list) or item["evidence_level"] not in EVIDENCE_LEVELS:
+                  return None
+              if item["content_nature"] not in CONTENT_NATURES or item["relation"] not in EVIDENCE_RELATIONS:
+                  return None
+              if item.get("year") is not None and not isinstance(item["year"], int):
+                  return None
+              if item.get("page") is not None and not isinstance(item["page"], int):
+                  return None
+              score = item.get("relevance_score")
+              if score is not None and (not isinstance(score, (int, float)) or isinstance(score, bool)):
+                  return None
+              created_at = valid_timestamp(item["created_at"])
+              if created_at is None:
+                  return None
+              file_id = item.get("file_id")
+              return {
+                  "evidence_id": str(item["evidence_id"]),
+                  "source_id": str(item["source_id"]),
+                  "source_type": str(item["source_type"]),
+                  "evidence_level": item["evidence_level"],
+                  "title": str(item["title"]),
+                  "authors": string_list(item["authors"]),
+                  "year": item.get("year"),
+                  "venue_or_publisher": item.get("venue_or_publisher"),
+                  "doi": item.get("doi"),
+                  "url": item.get("url"),
+                  "file_id": str(file_id) if valid_id(file_id, "FILE-") else None,
+                  "section": item.get("section"),
+                  "page": item.get("page"),
+                  "evidence_summary": str(item["evidence_summary"]),
+                  "content_nature": item["content_nature"],
+                  "supports_claim_ids": string_list(item.get("supports_claim_ids"), "CLM-", True),
+                  "relation": item["relation"],
+                  "relevance_score": score,
+                  "verification_status": str(item["verification_status"]),
+                  "access_status": str(item["access_status"]),
+                  "created_by": str(item["created_by"]),
+                  "created_at": created_at,
+              }
+
+
+          def normalized_memory_update(item, request_version):
+              if not isinstance(item, dict):
+                  return None
+              required = [
+                  "update_id", "operation", "target_collection", "target_object_id",
+                  "new_value", "reason", "source_agent", "created_at"
+              ]
+              if any(item.get(key) in (None, "") for key in required):
+                  return None
+              if not valid_id(item["update_id"], "UPD-") or item["operation"] not in MEMORY_OPERATIONS:
+                  return None
+              if not valid_id(item["target_object_id"]) or not isinstance(item["new_value"], dict):
+                  return None
+              created_at = valid_timestamp(item["created_at"])
+              if created_at is None:
+                  return None
+              return {
+                  "update_id": str(item["update_id"]),
+                  "operation": item["operation"],
+                  "target_collection": str(item["target_collection"]),
+                  "target_object_id": str(item["target_object_id"]),
+                  "base_project_version": request_version,
+                  "new_value": item["new_value"],
+                  "reason": str(item["reason"]),
+                  "source_agent": str(item["source_agent"]),
+                  "requires_confirmation": True,
+                  "confirmation_status": "pending_user",
+                  "created_at": created_at,
+              }
+
+
+          def normalized_next_action(item):
+              if not isinstance(item, dict):
+                  return None
+              required = ["action_id", "label", "target_task_type", "required_object_ids", "requires_user_confirmation"]
+              if any(key not in item for key in required):
+                  return None
+              if not valid_id(item["action_id"], "ACT-") or item["target_task_type"] not in TASK_TYPES:
+                  return None
+              if not isinstance(item["required_object_ids"], list):
+                  return None
+              return {
+                  "action_id": str(item["action_id"]),
+                  "label": str(item["label"]),
+                  "target_task_type": item["target_task_type"],
+                  "required_object_ids": string_list(item["required_object_ids"], contract_ids=True),
+                  "requires_user_confirmation": bool(item["requires_user_confirmation"]),
+              }
+
+
+          def normalize_quality(value):
+              quality = value if isinstance(value, dict) else {}
+              coverage = quality.get("evidence_coverage")
+              if not isinstance(coverage, (int, float)) or isinstance(coverage, bool):
+                  coverage = None
+              return {
+                  "schema_valid": bool(quality.get("schema_valid", True)),
+                  "citation_check": str(quality.get("citation_check") or "not_required"),
+                  "evidence_coverage": coverage,
+                  "needs_human_review": bool(quality.get("needs_human_review", True)),
+              }
 
 
           def main(
@@ -8408,66 +8907,53 @@ flowData:
               next_actions_json,
               quality_json,
               summary_text,
-              status
+              status,
           ):
-              now = datetime.now(
-                  timezone.utc
-              )
+              now = datetime.now(timezone.utc)
+              try:
+                  request_version = int(base_project_version)
+              except (TypeError, ValueError):
+                  request_version = 1
+              if request_version < 1:
+                  request_version = 1
+              normalized_status = str(status or "partial_success")
+              if normalized_status not in ALLOWED_STATUSES:
+                  normalized_status = "failed"
 
-              response_id = (
-                  "RSP-AG03-"
-                  + now.strftime("%Y%m%d%H%M%S%f")
-              )
+              artifacts = [x for x in (normalized_artifact(i) for i in as_list(loads(artifacts_json, []))) if x is not None]
+              evidence = [x for x in (normalized_evidence(i) for i in as_list(loads(evidence_json, []))) if x is not None]
+              memory_updates = [x for x in (normalized_memory_update(i, request_version) for i in as_list(loads(memory_updates_json, []))) if x is not None]
+              warnings = [normalized_warning(i) for i in as_list(loads(warnings_json, []))]
+              errors = [normalized_error(i) for i in as_list(loads(errors_json, []))]
+              next_actions = [x for x in (normalized_next_action(i) for i in as_list(loads(next_actions_json, []))) if x is not None]
 
               response = {
                   "schema_version": "1.0.0",
-                  "response_id": response_id,
+                  "response_id": "RSP-AG03-" + now.strftime("%Y%m%d%H%M%S%f"),
                   "request_id": str(request_id or ""),
                   "trace_id": str(trace_id or ""),
                   "project_id": str(project_id or ""),
-                  "base_project_version": int(
-                      base_project_version or 0
-                  ),
+                  "base_project_version": request_version,
                   "agent_id": "AG03_ResultValidation",
                   "agent_version": "0.1.0-dev",
                   "task_type": "result_validation",
-                  "status": str(status or "partial_success"),
+                  "status": normalized_status,
                   "summary_text": str(summary_text or ""),
-                  "artifacts": loads(artifacts_json, []),
-                  "evidence": loads(evidence_json, []),
-                  "memory_updates": loads(
-                      memory_updates_json,
-                      []
-                  ),
-                  "warnings": loads(warnings_json, []),
-                  "errors": loads(errors_json, []),
-                  "next_actions": loads(
-                      next_actions_json,
-                      []
-                  ),
-                  "quality": loads(
-                      quality_json,
-                      {
-                          "schema_valid": True,
-                          "citation_check": "not_available",
-                          "evidence_coverage": None,
-                          "needs_human_review": True
-                      }
-                  ),
-                  "created_at": now.isoformat()
+                  "artifacts": artifacts,
+                  "evidence": evidence,
+                  "memory_updates": memory_updates,
+                  "warnings": warnings,
+                  "errors": errors,
+                  "next_actions": next_actions,
+                  "quality": normalize_quality(loads(quality_json, {})),
+                  "created_at": now.isoformat(),
               }
-
-              response_json = json.dumps(
-                  response,
-                  ensure_ascii=False,
-                  separators=(",", ":")
-              )
-
               return {
-                  "response_json": response_json,
+                  "response_json": json.dumps(response, ensure_ascii=False, separators=(",", ":")),
                   "summary_text": response["summary_text"],
-                  "status": response["status"]
+                  "status": response["status"],
               }
+
         appId: 12a0a7e2
         codeErrMsg: ''
       icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
@@ -8550,7 +9036,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 116
+    height: 74
     position:
       x: 10201.050177165556
       y: 496.4413503583826

@@ -125,6 +125,44 @@ def test_confirm_append_writes_formal_object_and_version_record(tmp_path: Path) 
         engine.dispose()
 
 
+def test_confirm_same_version_batch_writes_all_objects_and_one_version_record(tmp_path: Path) -> None:
+    engine, session_factory = migrated_session_factory(tmp_path)
+    try:
+        with session_factory() as session:
+            repository = ProjectMemoryRepository(session)
+            project_id = "PRJ-DECISION-BATCH-0001"
+            updates = [
+                candidate_update("UPD-DECISION-BATCH-HYP", "HYP-DECISION-BATCH-0001", target_collection="hypotheses", id_field="hypothesis_id"),
+                candidate_update("UPD-DECISION-BATCH-PLAN", "PLAN-DECISION-BATCH-0001", target_collection="experiment_plans", id_field="experiment_plan_id"),
+                candidate_update("UPD-DECISION-BATCH-MET", "MET-DECISION-BATCH-0001", target_collection="evaluation_metrics", id_field="metric_id"),
+            ]
+            create_project(repository, project_id)
+            repository.stage_memory_updates(project_id, updates)
+
+            decided = repository.confirm_pending_updates(
+                project_id,
+                [update.update_id for update in updates],
+                confirmed_by="用户",
+                confirmation_note="确认同一份实验设计",
+            )
+
+            assert [record.processing_status for record in decided] == ["confirmed", "confirmed", "confirmed"]
+            project = session.get(Project, project_id)
+            assert project is not None and project.project_version == 2
+            objects = project_objects(session, project_id)
+            formal = [item for item in objects if item.object_collection != "version_history"]
+            assert {item.object_id for item in formal} == {update.target_object_id for update in updates}
+            assert all(item.confirmation_status == "user_confirmed" for item in formal)
+            version_records = [item for item in objects if item.object_collection == "version_history"]
+            assert len(version_records) == 1
+            assert version_records[0].object_json["change_type"] == "append_batch"
+            assert version_records[0].object_json["changed_object_ids"] == [
+                update.target_object_id for update in updates
+            ]
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize(
     ("collection", "id_field", "object_id", "object_type"),
     [

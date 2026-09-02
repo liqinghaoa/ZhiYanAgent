@@ -114,6 +114,22 @@ def artifact_type(kind):
             "terminology_audit": "terminology_audit"}.get(kind, "section_draft")
 
 
+def normalize_warnings(value):
+    """Normalize upstream warnings to the public WarningItem field names."""
+    raw = loads(value, [])
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        raw = []
+
+    result = []
+    for item in raw:
+        if not isinstance(item, dict):
+            item = {"message": str(item)}
+        result.append(warning(item))
+    return result
+
+
 def main(final_draft_json, was_repaired, source_bundle_json, kb_context_json,
          request_warnings_json, source_warnings_json, kb_warning_json,
          validation_warnings_json, allowed_source_statuses_json,
@@ -162,8 +178,14 @@ def main(final_draft_json, was_repaired, source_bundle_json, kb_context_json,
     for item in draft.get("materials", []) if isinstance(draft.get("materials"), list) else []:
         if isinstance(item, dict):
             add(item.get("material_type") or "results_section_draft", item.get("title"), item.get("content"), item.get("source_object_ids"), item.get("evidence_ids"))
+    figure_sources = bundle.get("figure_source_ids", [])
+    if not isinstance(figure_sources, list):
+        figure_sources = []
     for field, kind, key, fallback in [("figure_captions", "figure_caption", "caption", "图注"), ("table_captions", "table_caption", "caption", "表注")]:
-        for item in draft.get(field, []) if isinstance(draft.get(field), list) else []:
+        source_items = draft.get(field, []) if isinstance(draft.get(field), list) else []
+        if field == "figure_captions" and not figure_sources:
+            source_items = []
+        for item in source_items:
             if isinstance(item, dict):
                 add(kind, item.get("title") or fallback, item.get(key), item.get("source_object_ids"), item.get("evidence_ids"))
     for field, kind, title in [("citation_audit", "citation_audit", "引用真实性与支持关系审计"), ("terminology_audit", "terminology_audit", "术语一致性审计")]:
@@ -181,7 +203,7 @@ def main(final_draft_json, was_repaired, source_bundle_json, kb_context_json,
                for i, m in enumerate(materials, 1)]
     warnings, seen = [], set()
     for raw_warnings in [request_warnings_json, source_warnings_json, kb_warning_json, validation_warnings_json, draft.get("generation_warnings", [])]:
-        for item in raw_warnings if isinstance(raw_warnings, list) else loads(raw_warnings, []):
+        for item in normalize_warnings(raw_warnings):
             item = warning(item)
             key = (item["warning_code"], item["message"])
             if item["message"] and key not in seen:

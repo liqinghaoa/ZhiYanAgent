@@ -124,6 +124,43 @@ def test_confirm_pending_update_writes_object_version_record_and_refreshes_revie
         engine.dispose()
 
 
+def test_confirm_same_version_batch_writes_once_and_returns_one_review_version(tmp_path: Path) -> None:
+    client, engine, session_factory = build_client(tmp_path)
+    try:
+        project = create_project(client, "web-batch-confirm-session")
+        updates = [
+            candidate_update("UPD-WEB-BATCH-0001", "INN-WEB-BATCH-0001"),
+            candidate_update("UPD-WEB-BATCH-0002", "INN-WEB-BATCH-0002"),
+        ]
+        with session_factory() as session:
+            repository = ProjectMemoryRepository(session)
+            repository.stage_memory_updates(project["project_id"], updates)
+            session.commit()
+
+        response = client.post(
+            f"/api/projects/{project['project_id']}/pending-updates/confirm-batch",
+            json={"update_ids": [update.update_id for update in updates], "processing_note": "确认同一批建议"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["pending_status"] == "confirmed"
+        assert payload["confirmed_count"] == 2
+        assert payload["project_version"] == 2
+        assert payload["version_record"]["change_type"] == "append_batch"
+        assert payload["review"]["formal_object_count"] == 2
+        assert payload["review"]["pending_update_count"] == 0
+
+        with session_factory() as session:
+            assert session.get(Project, project["project_id"]).project_version == 2  # type: ignore[union-attr]
+            assert formal_object_count(session, project["project_id"]) == 2
+            assert all(
+                session.get(PendingUpdate, update.update_id).processing_status == "confirmed"  # type: ignore[union-attr]
+                for update in updates
+            )
+    finally:
+        engine.dispose()
+
+
 def test_reject_pending_update_leaves_version_and_formal_objects_unchanged(tmp_path: Path) -> None:
     client, engine, session_factory = build_client(tmp_path)
     try:

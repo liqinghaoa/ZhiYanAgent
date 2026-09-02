@@ -178,6 +178,43 @@
     });
   }
 
+  function renderDemoEvidence(container, evidenceItems) {
+    container.replaceChildren();
+    if (!evidenceItems.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "本次未返回可展示的可靠证据。";
+      container.append(empty);
+      return;
+    }
+    evidenceItems.forEach((evidence) => {
+      const card = document.createElement("article");
+      card.className = "demo-artifact";
+      const title = document.createElement("h5");
+      title.textContent = evidence.title || "未命名证据";
+      const citation = document.createElement("p");
+      const citationParts = [
+        Array.isArray(evidence.authors) && evidence.authors.length ? evidence.authors.join(", ") : "",
+        evidence.year || "",
+        evidence.venue_or_publisher || "",
+        evidence.doi ? `DOI: ${evidence.doi}` : "",
+        evidence.url || "",
+      ].filter(Boolean);
+      citation.textContent = citationParts.join("｜");
+      const summary = document.createElement("p");
+      summary.textContent = evidence.evidence_summary || "未提供证据摘要。";
+      const status = document.createElement("p");
+      status.className = "subtle";
+      status.textContent = [
+        evidence.section ? `位置：${evidence.section}` : "",
+        evidence.evidence_level ? `级别：${evidence.evidence_level}` : "",
+        evidence.verification_status ? `核验：${evidence.verification_status}` : "",
+        evidence.access_status ? `访问：${evidence.access_status}` : "",
+      ].filter(Boolean).join("｜");
+      card.append(title, citation, summary, status);
+      container.append(card);
+    });
+  }
+
   function renderDemoResult(agentKey, result) {
     const agent = demoAgents[agentKey];
     const panel = byId("demo-results-panel");
@@ -196,6 +233,16 @@
       not_called: "尚未调用",
     };
     card.querySelector(".demo-result-status").textContent = labels[result.response_status || result.call_state] || "调用未完成";
+    const executionModes = {
+      project_linked: "项目链路调用",
+      fixed_gate_fixture: "固定 Gate 夹具调用",
+    };
+    const mode = card.querySelector(".demo-execution-mode");
+    const modeLabel = executionModes[result.execution_mode] || (result.execution_mode === "project_linked" ? "项目链路调用" : "");
+    const missing = Array.isArray(result.missing_collections) && result.missing_collections.length
+      ? `；缺少前置对象：${result.missing_collections.join("、")}`
+      : "";
+    mode.textContent = modeLabel ? `${modeLabel}${missing}` : missing.replace(/^；/, "");
     const failure = card.querySelector(".demo-failure-category");
     failure.textContent = result.failure_category
       ? `失败类别：${result.failure_category}${Number.isInteger(result.http_status) ? `（HTTP ${result.http_status}）` : ""}`
@@ -206,6 +253,7 @@
     card.querySelector(".demo-memory-update-count").textContent = String(result.memory_update_count || 0);
     card.querySelector(".demo-pending-count").textContent = String(result.new_pending_count || 0);
     renderDemoArtifacts(card.querySelector(".demo-artifacts"), result.artifacts || []);
+    renderDemoEvidence(card.querySelector(".demo-evidence"), result.evidence || []);
     const renderWithin = (selector, items, formatter) => {
       const list = card.querySelector(selector);
       list.replaceChildren();

@@ -55,8 +55,8 @@
         <div class="grid demo-agent-grid">
           <article class="demo-agent-control">
             <h4>AG01 研究洞察</h4>
-            <p>输入：已验证的单篇可核查文献 research_gap 快速模板。</p>
-            <p>展示：单篇证据、方法与数据集、结果边界、研究空白；不生成候选创新点。</p>
+            <p>输入：单篇开放全文的受控证据、方法比较、研究空白与候选创新模板。</p>
+            <p>展示：可核验证据、来源内方法比较、受限研究空白与待验证候选创新点。</p>
             <button id="run-ag01-demo" type="button" disabled>运行固定模板（AG01）</button>
             <p id="ag01-demo-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
           </article>
@@ -120,6 +120,7 @@
         <article class="demo-agent-result">
           <h3 class="demo-result-title">—</h3>
           <p class="demo-result-status result-message">—</p>
+          <p class="demo-execution-mode subtle"></p>
           <p class="demo-failure-category subtle"></p>
           <p class="demo-result-summary summary-text"></p>
           <dl class="project-metadata">
@@ -130,6 +131,8 @@
           </dl>
           <h4>主要产出</h4>
           <div class="demo-artifacts"></div>
+          <h4>可核验公开证据</h4>
+          <div class="demo-evidence"></div>
           <h4>Warnings</h4>
           <ul class="demo-warnings safe-list"><li>暂无</li></ul>
           <h4>错误与补充信息</h4>

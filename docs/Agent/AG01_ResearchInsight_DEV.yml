@@ -1,7 +1,7 @@
 flowMeta:
   name: AG01_ResearchInsight_DEV
   description: 描述
-  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/11d371e7-6d37-441b-8ca1-2c9db0035382/1768290623268/11%402x.png
+  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/e70975ea-aef6-4c03-9307-0ac7a83d94e0/1768290625545/17%402x.png
   avatarColor: '#FFEAD5'
   advancedConfig: '{"prologue":{"enabled":true,"inputExample":["","",""]},"textToSpeech":{"enabled":true,"vcn_cn":"x4_lingxiaoqi","vcn_en":"x4_EnUs_Luna"},"needGuide":false}'
   category: 17
@@ -24,7 +24,7 @@ flowData:
       allowInputReference: false
       allowOutputReference: true
       label: 开始
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 开始节点
         nodeType: 基础节点
@@ -72,7 +72,7 @@ flowData:
       label: 结束
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 结束节点
         nodeType: 基础节点
@@ -133,7 +133,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 100
+    height: 142
     position:
       x: 329.1201395636866
       y: 111.49923115645822
@@ -148,7 +148,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -330,7 +330,6 @@ flowData:
           # -*- coding: utf-8 -*-
 
           import json
-          from datetime import datetime, timezone
 
 
           def to_json_string(value, default_value):
@@ -521,7 +520,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -968,7 +967,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 246
+    height: 288
     position:
       x: 1299.260503835
       y: 113.42066217429866
@@ -983,7 +982,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -1147,7 +1146,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -1770,7 +1769,7 @@ flowData:
     dragging: false
     selected: false
     width: 360
-    height: 124
+    height: 166
     position:
       x: 2267.9236857819806
       y: 269.67439712418707
@@ -1785,7 +1784,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -1933,7 +1932,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 100
+    height: 142
     position:
       x: 2704.7835945897227
       y: 270.0990411204049
@@ -1948,7 +1947,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -2912,7 +2911,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 208
     position:
       x: 3166.311748591601
       y: 269.3912298611225
@@ -2927,7 +2926,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -3033,7 +3032,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -5333,7 +5332,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 变量存储器
         nodeType: 基础节点
@@ -5558,7 +5557,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 变量存储器
         nodeType: 基础节点
@@ -5618,7 +5617,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -6379,7 +6378,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -6476,7 +6475,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 3072
         temperature: 0.1
-        systemTemplate: |-
+        systemTemplate: |+
           你是 AG01_ResearchInsight 的 P2A 研究问题拆解模块。
 
           你的唯一职责是：依据用户研究上下文、P1 初步理解和 task_plan_json，
@@ -6500,6 +6499,15 @@ flowData:
              - user_documents → user_documents
              - knowledge_base → knowledge_base
              - hybrid_user_documents_and_knowledge_base → hybrid
+          6a. 若 normalized_context_json、prompt_context_text 或 p1_insight_json 中明确给出公开来源的题名，以及 DOI 或可访问 URL：
+              - retrieval_queries 至少必须包含 1 条“来源锚定检索”；
+              - 该检索的 query_en 必须保留输入中给出的精确题名；若存在公开 URL，应附加其主机名，不得将完整 URL 作为唯一检索词；
+              - query_zh 同样必须保留精确题名，并可补充与当前研究对象直接相关的中文关键词；
+              - DOI 仅可逐字引用输入值，不得补写、猜测或依赖 DOI 跳转页；
+              - 该查询必须关联 evidence_state 和 method_comparison 至少各一个目标问题；
+              - 其 source_scope 仍必须按第 6 条映射，不得因为存在公开来源而改变证据获取模式；
+              - 该来源仅是待检索和待核验的候选，禁止据此提前创建 EvidenceItem、确认研究现状、研究空白或创新性。
+
           7. 只输出一个合法、紧凑、完整闭合的 JSON 对象。
           8. 禁止 Markdown 代码围栏、解释文字、标题、注释或 JSON 外字符。
 
@@ -6617,6 +6625,7 @@ flowData:
             },
             "recommended_next_step": "执行与当前任务计划一致的后续证据获取步骤"
           }
+
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -6643,7 +6652,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -8386,7 +8395,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -9332,7 +9341,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -10538,7 +10547,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -11442,7 +11451,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -12420,7 +12429,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 迭代
         nodeType: 基础节点
@@ -12476,7 +12485,7 @@ flowData:
       allowInputReference: false
       allowOutputReference: true
       label: 开始
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 开始节点
         nodeType: 基础节点
@@ -12516,7 +12525,7 @@ flowData:
     type: 结束节点
     data:
       label: 结束
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 结束节点
         nodeType: 基础节点
@@ -12569,7 +12578,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 工具
         nodeType: 工具
@@ -12709,7 +12718,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -12879,7 +12888,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -13048,7 +13057,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -13323,7 +13332,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -13482,7 +13491,7 @@ flowData:
         required: false
       nodeParam:
         uid: '14314292594'
-        code: |-
+        code: |+
           # -*- coding: utf-8 -*-
 
           import json
@@ -13491,7 +13500,7 @@ flowData:
 
 
           ALLOWED_SOURCE_CATEGORIES = {
-              "peer_reviewed_or_journal",
+              "peer_reviewed_paper",
               "academic_preprint",
               "scholarly_index",
               "institutional_or_official",
@@ -13624,6 +13633,8 @@ flowData:
                   "doi.org",
                   "crossref.org",
                   "pubmed.ncbi.nlm.nih.gov",
+                  "pmc.ncbi.nlm.nih.gov",
+                  "journals.plos.org",
                   "agri.nais.net.cn"
               ]
 
@@ -13647,8 +13658,13 @@ flowData:
               ]):
                   return "scholarly_index"
 
-              if "journal." in domain or "ieeexplore.ieee.org" in domain:
-                  return "peer_reviewed_or_journal"
+              if (
+                  domain == "pmc.ncbi.nlm.nih.gov"
+                  or domain == "journals.plos.org"
+                  or "ieeexplore.ieee.org" in domain
+                  or "journal." in domain
+              ):
+                  return "peer_reviewed_paper"
 
               if ".edu" in domain or ".ac." in domain:
                   return "institutional_or_official"
@@ -14074,8 +14090,8 @@ flowData:
                       else:
                           levels.append("high")
                           reasons.append(
-                              "原始标题或摘要明确出现Vision Transformer/ViT，"
-                              "并明确出现图像分类。"
+                              "候选标题或检索摘要明确包含当前检索任务的研究对象、"
+                                      "任务或方法词；后续仍需完成标题、URL和内容核验。"
                           )
 
                   relevance_level = (
@@ -14241,6 +14257,7 @@ flowData:
                       ensure_ascii=False
                   )
               }
+
         appId: 12a0a7e2
         codeErrMsg: ''
       icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
@@ -14265,7 +14282,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -14889,7 +14906,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 304
+    height: 262
     position:
       x: 5990.91975870238
       y: 3225.4145996666994
@@ -15551,7 +15568,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -15692,11 +15709,12 @@ flowData:
         required: false
       nodeParam:
         uid: '14314292594'
-        code: |
+        code: |+
           # -*- coding: utf-8 -*-
 
           import json
           import re
+          from urllib.parse import urlparse
 
 
           ALLOWED_QUALITY = {
@@ -15752,6 +15770,16 @@ flowData:
                   raise ValueError("clean_candidate_json根节点不是Object")
 
               return obj
+
+
+          def build_verification_query(title, candidate_url):
+              safe_title = clean_text(title).replace('"', " ")
+              host = urlparse(clean_text(candidate_url)).netloc.lower()
+
+              if host:
+                  return '"{}" {}'.format(safe_title, host)
+
+              return '"{}"'.format(safe_title)
 
 
           def main(clean_candidate_json: str, expected_acq_id: str, candidate_quality: str):
@@ -15857,10 +15885,13 @@ flowData:
                   matched_query_ids = unique_list(candidate.get("matched_query_ids", []))
                   matched_task_ids = unique_list(candidate.get("matched_search_task_ids", []))
 
-                  # 使用首次检索已保存的标题与URL共同约束二次核验。
-                  # 仅标题检索容易召回同主题博客或教程，丢失原候选页面。
-                  # 不改变候选来源或N33的标题+URL精确匹配门控。
-                  query_text = '"{}" {}'.format(title, candidate_url)
+                  # 二次检索只使用精确标题和候选主机名；
+                  # 不把易失效的完整URL当作普通关键词。
+                  # N33仍保留标题 + URL 精确匹配门控。
+                  query_text = build_verification_query(
+                      title,
+                      candidate_url
+                  )
 
                   task = {
                       "verification_task_id": "VERIFY-%02d" % index,
@@ -15878,7 +15909,7 @@ flowData:
                       "target_question_ids": target_question_ids,
 
                       # 核验搜索
-                      "verification_mode": "exact_title_and_url_search",
+                      "verification_mode": "exact_title_and_candidate_host_search",
                       "query_text": query_text,
                       "tool_name": "聚合搜索",
                       "limit": 3,
@@ -15927,6 +15958,7 @@ flowData:
                   "errors_json": json.dumps(errors, ensure_ascii=False),
                   "warnings_json": json.dumps(warnings, ensure_ascii=False)
               }
+
         appId: 12a0a7e2
         codeErrMsg: ''
       icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
@@ -15951,7 +15983,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 迭代
         nodeType: 基础节点
@@ -16008,7 +16040,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -16409,7 +16441,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -16556,11 +16588,12 @@ flowData:
         required: false
       nodeParam:
         uid: '14314292594'
-        code: |-
+        code: |+
           # -*- coding: utf-8 -*-
 
           import json
           import re
+          from html import unescape
           from datetime import datetime, timezone
 
 
@@ -16743,44 +16776,77 @@ flowData:
               return note or None
 
 
-          def parse_abstract(content):
-              text = clean_text(content)
-
-              # 中文学术索引页：文摘/摘要 → 下一个明确元数据字段
-              m = re.search(
-                  r"(?:^|\n)\s*(?:文摘|摘要)\s*[:：]?\s*"
-                  r"(.*?)(?="
-                  r"\n\s*(?:其他语种文摘|来源|DOI|关键词|地址|"
-                  r"语种|文献类型|ISSN|学科|基金|文献收藏号)"
-                  r"\s*[:：]?|$)",
+          def normalize_content_text(value):
+              text = unescape(clean_text(value))
+              text = re.sub(
+                  r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>",
+                  " ",
                   text,
                   flags=re.I | re.S
               )
+              text = re.sub(r"<[^>]+>", "\n", text)
+              text = text.replace("\r\n", "\n").replace("\r", "\n")
+              return text
 
-              if m:
-                  abstract = norm_space(
-                      m.group(1)
-                  )
-                  if abstract:
-                      return abstract
 
-              # 英文预印本、出版社或索引页
-              m = re.search(
-                  r"Abstract\s*:\s*(.*?)(?="
-                  r"\n\s*(?:Comments|Subjects|Cite as|From)\s*:|$)",
-                  text,
-                  flags=re.I | re.S
-              )
-
-              if not m:
+          def clean_abstract_candidate(value):
+              text = norm_space(value)
+              if not text:
                   return None
 
-              abstract = norm_space(
-                  m.group(1)
+              # Remove known publisher navigation that may precede the real abstract.
+              text = re.sub(
+                  r"^(?:(?:Introduction|Related\s+work|Methods?|Results?|Discussion|"
+                  r"Supporting\s+information|References|Figures|Citation)\s+)+"
+                  r"Abstract\s*[:：]?\s*",
+                  "",
+                  text,
+                  flags=re.I
               )
 
-              return abstract or None
+              # Do not promote page chrome or publication metadata into evidence text.
+              text = re.split(
+                  r"\b(?:The\s+code\s+is\s+publicly\s+available|"
+                  r"Figures\s+Citation:|Citation:|Editor:|Received:|Accepted:|"
+                  r"Published:|Competing\s+interests:|Data\s+Availability:)\b",
+                  text,
+                  maxsplit=1,
+                  flags=re.I
+              )[0]
+              text = norm_space(text)
+              return text or None
 
+
+          def parse_abstract(content):
+              text = normalize_content_text(content)
+              if not text:
+                  return None
+
+              end_marker = (
+                  r"\n\s*(?:"
+                  r"其他语种文摘|来源|DOI|关键词|Keywords?|Key\s+words?|"
+                  r"引言|Introduction|\d+\.?\s*Introduction|"
+                  r"语种|文献类型|ISSN|学科|基金|文献收藏号|"
+                  r"Copyright|PMID|PMCID|Cite\s+as|Comments|Subjects|"
+                  r"Full\s+Text"
+                  r")\s*[:：]?"
+              )
+
+              patterns = [
+                  r"(?:^|\n)\s*(?:文摘|摘要|Abstract)\s*[:：]\s*"
+                  r"(.*?)(?=" + end_marker + r"|$)",
+                  r"(?:^|\n)\s*(?:文摘|摘要|Abstract)\s*\n+"
+                  r"(.*?)(?=" + end_marker + r"|$)"
+              ]
+
+              for pattern in patterns:
+                  matches = list(re.finditer(pattern, text, flags=re.I | re.S))
+                  for match in reversed(matches):
+                      abstract = clean_abstract_candidate(match.group(1))
+                      if abstract:
+                          return abstract
+
+              return None
 
           def now_iso():
               return datetime.now(
@@ -17610,6 +17676,7 @@ flowData:
                       ensure_ascii=False
                   )
               }
+
         appId: 12a0a7e2
         codeErrMsg: ''
       icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
@@ -17634,7 +17701,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -17890,7 +17957,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 7264.178651133791
       y: 2941.3418908862145
@@ -18197,7 +18264,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 116
+    height: 74
     position:
       x: 7264.752074708751
       y: 3161.8036230027997
@@ -18810,7 +18877,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 124
+    height: 166
     position:
       x: 7332.175613628813
       y: 3689.053468491524
@@ -18825,7 +18892,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -18916,7 +18983,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 4432
         temperature: 0.1
-        systemTemplate: |-
+        systemTemplate: |+
           你是 AG01_ResearchInsight 的 EvidenceItem 受约束抽取节点。
 
           当前工作流已经完成：
@@ -19000,6 +19067,24 @@ flowData:
           当前阶段默认：
 
           每个 VerifiedSource 最多生成 1 个 EvidenceItem。
+
+          【可访问摘要的最小产出规则】
+
+          如果 VerifiedSource 同时满足：
+
+          - verification_status 为 verified_metadata、verified_content 或 verified_fulltext；
+          - content_access_status 为 metadata_and_abstract_available；
+          - abstract_text 非空；
+          - target_question_ids 与 question_plan_json 中的问题存在直接或部分相关关系；
+
+          则必须为该来源生成恰好 1 条 EvidenceItem draft。
+
+          该规则不允许补写任何事实，也不允许跨来源推断；evidence_summary 只能概括 abstract_text 中明确支持的研究对象、方法、比较对象、结果或作者明确陈述的局限。
+
+          不得因为该单篇来源不能覆盖全部研究问题、不能确认研究空白或不能确认创新性，而将其写入 insufficient_sources。只要它能直接支持至少一个 evidence_state 或 method_comparison 问题，就应建立对应 question_links。
+
+          只有 abstract_text 为空、内容仅为导航/元数据、无法形成可核查事实，或与全部目标问题无关时，才允许写入 insufficient_sources。
+
 
           EvidenceItem 应对该来源当前可访问内容进行
           简洁、准确、可核查的事实概括。
@@ -19414,6 +19499,7 @@ flowData:
           verified_source_count
           =
           verified_sources 输入数组长度。
+
         model: spark
         modelEnabled: true
         serviceId: bm4
@@ -19426,7 +19512,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 100
+    height: 142
     position:
       x: 7789.1573147217605
       y: 3729.360098952496
@@ -19441,7 +19527,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -20675,7 +20761,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 446
+    height: 488
     position:
       x: 8244.526425954266
       y: 3735.4229652185377
@@ -20690,7 +20776,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -21119,10 +21205,13 @@ flowData:
         required: false
       nodeParam:
         uid: '14314292594'
-        code: |-
+        code: |
           # -*- coding: utf-8 -*-
 
+          """Paste-ready code for AG01 N40_BUILD_INSUFFICIENT_EVIDENCE_RESPONSE."""
+
           import json
+          from datetime import datetime, timezone
 
 
           AGENT_ID = "AG01_ResearchInsight"
@@ -21136,63 +21225,12 @@ flowData:
               return str(value).strip()
 
 
-          def parse_list(value):
-              if isinstance(value, list):
-                  return value
-
-              text = clean_text(value)
-
-              if not text:
-                  return []
-
+          def normalize_base_version(value):
               try:
-                  obj = json.loads(text)
-
-                  if isinstance(obj, list):
-                      return obj
-
+                  version = int(value)
               except Exception:
-                  pass
-
-              return []
-
-
-          def parse_obj(value):
-              if isinstance(value, dict):
-                  return value
-
-              text = clean_text(value)
-
-              if not text:
-                  return {}
-
-              try:
-                  obj = json.loads(text)
-
-                  if isinstance(obj, dict):
-                      return obj
-
-              except Exception:
-                  pass
-
-              return {}
-
-
-          def unique_reason_codes(items):
-              result = []
-
-              for item in items:
-                  if not isinstance(item, dict):
-                      continue
-
-                  code = clean_text(
-                      item.get("reason_code")
-                  )
-
-                  if code and code not in result:
-                      result.append(code)
-
-              return result
+                  return 1
+              return version if version >= 1 else 1
 
 
           def main(
@@ -21207,267 +21245,80 @@ flowData:
               insufficient_json: str,
               clean_evid_json: str
           ):
-              request_id = clean_text(request_id)
-              trace_id = clean_text(trace_id)
-              project_id = clean_text(project_id)
-
-              evidence_quality = clean_text(
-                  evidence_quality
-              )
-
-              try:
-                  base_version = int(
-                      base_version
-                  )
-              except Exception:
-                  base_version = 0
-
-              try:
-                  evidence_count = int(
-                      evidence_count
-                  )
-              except Exception:
-                  evidence_count = 0
-
-              rejected = parse_list(
-                  rejected_json
-              )
-
-              insufficient = parse_list(
-                  insufficient_json
-              )
-
-              clean_plan = parse_obj(
-                  clean_evid_json
-              )
-
-              warnings = []
-
-              # -------------------------
-              # 1. 防御性状态检查
-              # -------------------------
-
-              if evidence_quality != "no_evidence":
-                  warnings.append({
-                      "code": (
-                          "W_AG01_EVIDENCE_STATE_MISMATCH"
-                      ),
-                      "message": (
-                          "N40收到非no_evidence状态，"
-                          "已按证据不足安全处理。"
-                      )
-                  })
-
-              if evidence_count != 0:
-                  warnings.append({
-                      "code": (
-                          "W_AG01_UNEXPECTED_EVIDENCE"
-                      ),
-                      "message": (
-                          "N40收到evidence_count非0，"
-                          "该分支正常情况下不应出现。"
-                      )
-                  })
-
-              # -------------------------
-              # 2. 获取诊断信息
-              # -------------------------
-
-              rejected_codes = (
-                  unique_reason_codes(
-                      rejected
-                  )
-              )
-
-              insufficient_codes = (
-                  unique_reason_codes(
-                      insufficient
-                  )
-              )
-
-              acq_id = clean_text(
-                  clean_plan.get(
-                      "acquisition_request_id"
-                  )
-              )
-
-              try:
-                  verified_source_count = int(
-                      clean_plan.get(
-                          "verified_source_count",
-                          0
-                      )
-                  )
-              except Exception:
-                  verified_source_count = 0
-
-              # -------------------------
-              # 3. 构造响应
-              # -------------------------
+              """Build a public-contract partial-success response for no-evidence routing."""
+              del evidence_quality
+              del evidence_count
+              del coverage_complete
+              del rejected_json
+              del insufficient_json
+              del clean_evid_json
 
               summary_text = (
-                  "已完成来源核验和EvidenceItem构建，"
-                  "但当前没有内容通过EvidenceItem质量门控。"
-                  "因此现有材料不足以形成可用于后续Claim、"
-                  "研究现状、研究空白或候选创新分析的可靠证据。"
+                  "已完成来源核验和EvidenceItem构建，但当前没有内容通过"
+                  "EvidenceItem质量门控。因此现有材料不足以形成可用于后续"
+                  "Claim、研究现状、研究空白或候选创新分析的可靠证据。"
               )
 
               response = {
-                  "schema_version": (
-                      SCHEMA_VERSION
-                  ),
-
-                  "response_id": (
-                      "RSP-"
-                      + request_id
-                      + "-NO-EVIDENCE"
-                  ),
-
-                  "request_id": request_id,
-                  "trace_id": trace_id,
-                  "project_id": project_id,
-
-                  "base_project_version": (
-                      base_version
-                  ),
-
+                  "schema_version": SCHEMA_VERSION,
+                  "response_id": "RSP-" + clean_text(request_id) + "-NO-EVIDENCE",
+                  "request_id": clean_text(request_id),
+                  "trace_id": clean_text(trace_id),
+                  "project_id": clean_text(project_id),
+                  "base_project_version": normalize_base_version(base_version),
                   "agent_id": AGENT_ID,
-                  "agent_version": (
-                      AGENT_VERSION
-                  ),
-
-                  "task_type": (
-                      "research_insight"
-                  ),
-
-                  "status": (
-                      "partial_success"
-                  ),
-
-                  "summary_text": (
-                      summary_text
-                  ),
-
+                  "agent_version": AGENT_VERSION,
+                  "task_type": "research_insight",
+                  "status": "partial_success",
+                  "summary_text": summary_text,
                   "artifacts": [],
                   "evidence": [],
                   "memory_updates": [],
-
-                  "warnings": warnings,
+                  "warnings": [],
                   "errors": [],
-
                   "next_actions": [
                       {
-                          "action": (
-                              "improve_source_content_access"
-                          ),
-                          "description": (
-                              "获取包含可核查摘要或正文的"
-                              "更完整学术来源。"
-                          )
+                          "action_id": "ACT-AG01-EVIDENCE-ACCESS-001",
+                          "label": "获取包含可核查摘要或正文的更完整学术来源。",
+                          "target_task_type": "research_insight",
+                          "required_object_ids": [],
+                          "requires_user_confirmation": True
                       },
                       {
-                          "action": (
-                              "refine_evidence_queries"
-                          ),
-                          "description": (
-                              "调整检索问题，使来源内容"
-                              "更直接覆盖目标研究问题。"
-                          )
+                          "action_id": "ACT-AG01-EVIDENCE-QUERY-002",
+                          "label": "调整检索问题，使来源内容更直接覆盖目标研究问题。",
+                          "target_task_type": "research_insight",
+                          "required_object_ids": [],
+                          "requires_user_confirmation": True
                       },
                       {
-                          "action": (
-                              "provide_full_documents"
-                          ),
-                          "description": (
-                              "如已有正式论文PDF、全文或"
-                              "其他可核验材料，可继续进行"
-                              "EvidenceItem抽取。"
-                          )
+                          "action_id": "ACT-AG01-EVIDENCE-DOCUMENT-003",
+                          "label": "如已有正式论文PDF、全文或其他可核验材料，可继续进行EvidenceItem抽取。",
+                          "target_task_type": "research_insight",
+                          "required_object_ids": [],
+                          "requires_user_confirmation": True
                       },
                       {
-                          "action": (
-                              "avoid_downstream_claims"
-                          ),
-                          "description": (
-                              "在获得有效EvidenceItem之前，"
-                              "不生成关键Claim、研究空白"
-                              "或创新性结论。"
-                          )
+                          "action_id": "ACT-AG01-EVIDENCE-BOUNDARY-004",
+                          "label": "在获得有效EvidenceItem之前，不生成关键Claim、研究空白或创新性结论。",
+                          "target_task_type": "research_insight",
+                          "required_object_ids": [],
+                          "requires_user_confirmation": False
                       }
                   ],
-
                   "quality": {
                       "schema_valid": True,
-                      "citation_check": (
-                          "insufficient_evidence"
-                      ),
+                      "citation_check": "insufficient_evidence",
                       "evidence_coverage": 0.0,
                       "needs_human_review": True
                   },
-
-                  "diagnostics": {
-                      "stage": (
-                          "evidence_item_validation"
-                      ),
-
-                      "acquisition_request_id": (
-                          acq_id
-                      ),
-
-                      "evidence_quality": (
-                          evidence_quality
-                      ),
-
-                      "verified_source_count": (
-                          verified_source_count
-                      ),
-
-                      "evidence_item_count": (
-                          evidence_count
-                      ),
-
-                      "coverage_complete": bool(
-                          coverage_complete
-                      ),
-
-                      "rejected_evidence_count": (
-                          len(rejected)
-                      ),
-
-                      "insufficient_source_count": (
-                          len(insufficient)
-                      ),
-
-                      "rejected_reason_codes": (
-                          rejected_codes
-                      ),
-
-                      "insufficient_reason_codes": (
-                          insufficient_codes
-                      ),
-
-                      "evidence_state": (
-                          "insufficient_evidence"
-                      ),
-
-                      "claims_created": False,
-                      "research_status_created": False,
-                      "research_gap_confirmed": False,
-                      "novelty_confirmed": False
-                  }
+                  "created_at": datetime.now(timezone.utc).isoformat()
               }
 
               return {
-                  "response_json": json.dumps(
-                      response,
-                      ensure_ascii=False
-                  ),
-                  "summary_text": (
-                      summary_text
-                  ),
-                  "status": (
-                      "partial_success"
-                  )
+                  "response_json": json.dumps(response, ensure_ascii=False),
+                  "summary_text": summary_text,
+                  "status": "partial_success"
               }
         appId: 12a0a7e2
         codeErrMsg: ''
@@ -22056,15 +21907,15 @@ flowData:
       updatable: false
   - id: spark-llm::62ae1533-69f0-4d4e-8420-8b2476aad85a
     dragging: false
-    selected: false
+    selected: true
     width: 362
-    height: 124
+    height: 166
     position:
-      x: 8706.442693417463
-      y: 4380.271567692197
+      x: 8705.354505213343
+      y: 4381.3597558963165
     positionAbsolute:
-      x: 8706.442693417463
-      y: 4380.271567692197
+      x: 8705.354505213343
+      y: 4381.3597558963165
     type: 大模型
     data:
       allowInputReference: true
@@ -22073,7 +21924,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -22239,7 +22090,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 4096
         temperature: 0.1
-        systemTemplate: |-
+        systemTemplate: |+
           你是“智研工坊”AG01_ResearchInsight 的 P2C 研究证据综合节点。
 
           你的当前节点职责严格限定为：
@@ -22405,6 +22256,23 @@ flowData:
 
           方法比较中的每一个比较项都必须带 source_evidence_ids。
 
+          【最低方法比较产出规则】
+
+          当 clean_evidence_json 至少包含 1 个有效 EvidenceItem，且该 EvidenceItem 明确提及方法、模型或方法家族时：
+
+          - method_comparison.methods 必须至少生成 1 个方法条目；
+          - 每个方法条目的 source_evidence_ids 必须引用实际支持它的 EvidenceItem；
+          - 若同一 EvidenceItem 明确提及两个或以上可区分的方法或方法家族，可生成多个方法条目，并为它们关联同一 evidence_id；
+          - 若同一 EvidenceItem 明确出现“compared with”“baseline”“benchmark”“versus”“相比”“基准”或“对照”等比较措辞，并点名被比较的方法，即使该方法只作为基线出现，也必须为该被比较方法建立独立 methods 条目；
+          - 基线方法的 method_name 必须使用 EvidenceItem 中出现的名称或其不改变含义的最小标注（例如“UNet（文中基线）”）；未报告的字段只能填 null、[] 或 "not_reported_in_evidence"，不得补全其结构、训练设置或性能；
+          - 该方法与基线的每个条目都必须关联同一个真实 source_evidence_ids；这表示“同一来源内的直接比较”，不表示跨论文或领域级比较；
+          - 若 EvidenceItem 明确报告了相对某个已点名基线的指标差异、提升或比较结果，comparative_findings 必须至少输出 1 条 document_fact，引用该 EvidenceItem，并限定为“该来源在其报告的数据集/设置下”的结果；不得写成普遍性能排名或“优于所有方法”。
+          - 若当前证据仅明确支持一个方法，只生成该方法条目，并在 warnings 中说明“当前证据不足以进行跨方法性能比较”；
+          - comparative_findings 可以为 []，除非当前 EvidenceItem 明确给出可直接陈述的比较事实；
+          - 单个 EvidenceItem 支持的直接比较事实必须标记为 document_fact；只有至少两个不同 EvidenceItem 的综合判断才可标记为 cross_source_inference；
+          - 不得补写未在 EvidenceItem 中出现的方法、数据集、指标、优劣或性能排名。
+
+
           ==============================
           五、Coverage 要求
           ==============================
@@ -22504,6 +22372,7 @@ flowData:
           8. 没有把跨数据集指标做直接性能排名；
           9. 所有输入 EvidenceItem 均进入 used 或 unused；
           10. 输出是可解析的单一 JSON 对象。
+
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -22515,7 +22384,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 124
+    height: 166
     position:
       x: 9141.744734175796
       y: 3680.9008357326893
@@ -22530,7 +22399,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -22672,9 +22541,9 @@ flowData:
         templateErrMsg: ''
         domain: 4.0Ultra
         appId: 12a0a7e2
-        maxTokens: 2048
+        maxTokens: 4096
         temperature: 0.1
-        systemTemplate: |-
+        systemTemplate: |+
           你是“智研工坊”AG01_ResearchInsight 的 P2C 研究现状与局限综合节点。
 
           你的当前职责严格限定为：
@@ -22764,11 +22633,24 @@ flowData:
           使用 S01、S02、S03……顺序编号。
 
           content_nature：
-          固定使用 cross_source_inference。
 
-          除非只是直接复述单个 Claim，
-          但本节点应优先做多来源综合，
-          不得制造无意义的单来源重复。
+          - 当 Research Status 综合了至少两个不同 EvidenceItem 时，使用 cross_source_inference；
+          - 当当前只有一条有效 EvidenceItem，且 status_text 仅准确复述该 EvidenceItem 或其对应 ClaimItem 的直接事实时，允许使用 document_fact；
+          - document_fact 状态必须在 scope_note 中明确“仅基于当前单一已核验来源，不代表整个领域”。
+
+          不得将单一来源的 document_fact 写成领域普遍结论。
+
+          【最小研究现状产出规则】
+
+          当 clean_evidence_json 至少包含 1 个有效 EvidenceItem，且 N42 中存在由该证据支持的 ClaimItem 时：
+
+          - research_status 至少生成 1 项；
+          - 单一来源时使用 document_fact，evidence_ids 和 claim_ids 必须真实存在；
+          - status_text 只描述当前来源明确支持的研究对象、方法、比较事实或作者明确结论；
+          - scope_note 必须限制为“当前纳入的单一已核验来源/当前证据集合”；
+          - confidence_status 不得为 high；
+          - 不得把单篇来源概括为整个领域现状；
+          - 若当前证据为 abstract_available，额外生成 1 条 access_constraint，说明分析仅限摘要级证据，而非原论文的研究局限。
 
           claim_ids：
           只能引用 n42_result_json 中真实存在的 claim_id。
@@ -22980,6 +22862,15 @@ flowData:
           9. 不做跨论文不公平性能排名；
           10. 所有判断明确限定在当前证据范围；
           11. 输出为单一可解析 JSON。
+          输出必须紧凑：
+          - research_status 最多 3 项；
+          - limitations 最多 4 项；
+          - question_coverage 仅覆盖当前 question_plan 中实际存在的问题；
+          - 每个 status_text、limitation_text、scope_note、note 不超过 100 个汉字；
+          - warnings 最多 3 项；
+          - 只输出一个完整 JSON Object；
+          - 输出前确认所有字符串、数组和对象均已闭合。
+
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -22991,7 +22882,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 124
+    height: 166
     position:
       x: 9613.224885994701
       y: 3679.019294159008
@@ -23006,7 +22897,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -23150,7 +23041,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 3072
         temperature: 0.1
-        systemTemplate: |-
+        systemTemplate: |+
           你是“智研工坊”AG01_ResearchInsight 的 P2C Research Gap Candidate 构建节点。
 
           你的唯一职责是：
@@ -23384,6 +23275,29 @@ flowData:
           - verification_required 必须明确说明需要独立来源验证；
           - 不得使用强领域性措辞。
 
+          【候选创新链的最小 Gap 产出规则】
+
+          当同时满足以下条件：
+
+          - clean_evidence_json 至少有 1 条有效 EvidenceItem；
+          - N42 的 method_comparison.methods 中至少有 2 个由真实 evidence_id 支持的方法条目；
+          - 当前证据没有提供同一数据、同一任务、同一评价协议下的可直接性能比较；
+
+          则必须生成 1 条 comparison_gap：
+
+          - gap_type 固定为 comparison_gap；
+          - confidence_status 必须为 low；
+          - evidence_ids、claim_ids、research_question_ids 必须全部引用真实上游标识；
+          - gap_statement 只能表述为：“当前纳入证据尚不足以确认是否已有统一条件下的直接比较，需进一步检索核查”；
+          - scope_note 必须明确该判断仅限当前证据集合，不代表整个领域不存在此类比较；
+          - verification_required 至少包含：扩大检索、核查直接比较研究、核查同行评议全文；
+          - novelty_status 固定为 not_verified。
+
+          不得因为仅有 access_constraint 或 evidence_coverage 而生成该 comparison_gap。
+
+          若不满足上述条件，只能生成 evidence_uncertainty 或拒绝生成 Gap Candidate；不得为满足候选创新数量而虚构 Gap。
+
+
           只有 access_constraint 或 evidence_coverage 时，
           通常不应生成 substantive Gap Candidate。
 
@@ -23501,6 +23415,7 @@ flowData:
           11. 没有 CandidateInnovation；
           12. 没有实验方案；
           13. 输出是合法单一 JSON。
+
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -23512,7 +23427,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 208
     position:
       x: 10043.009728100113
       y: 3714.057135625104
@@ -23527,7 +23442,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -23617,7 +23532,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 124
+    height: 166
     position:
       x: 10491.466128797114
       y: 3727.5096195984843
@@ -23632,7 +23547,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -23793,7 +23708,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 4096
         temperature: 0.2
-        systemTemplate: |-
+        systemTemplate: |+
           你是“智研工坊”AG01_ResearchInsight 的 P2C CandidateInnovation 构建节点。
 
           你的唯一职责是：
@@ -24114,6 +24029,30 @@ flowData:
 
           允许多个 Gap 支撑同一个 Innovation。
 
+          【最小候选创新产出规则】
+
+          当 n44_result_json 中至少存在 1 条同时满足以下条件的 Gap Candidate：
+
+          - gap_type 为 comparison_gap；
+          - novelty_status 为 not_verified；
+          - evidence_ids、claim_ids、research_question_ids 均真实且非空；
+          - verification_required 非空；
+
+          则必须生成恰好 1 条 CandidateInnovation。
+
+          该 CandidateInnovation 必须：
+
+          - source_gap_ids 关联该真实 gap_id；
+          - evidence_ids 仅引用该 Gap Candidate 已引用的真实 EvidenceItem；
+          - proposed_idea 只能表述为“在后续检索确认缺少统一比较的前提下，构建受控、统一条件下的方法比较研究框架”的候选研究方向；
+          - expected_contribution 必须以“若后续验证成立，可能……”开头；
+          - feasibility.level 使用 not_assessable，除非输入明确提供了所需数据与约束；
+          - verification_requirements 必须包含：查新、扩大检索验证 Gap、验证实施条件；
+          - novelty_warning 必须包含“候选创新方向不等于已证实创新”。
+
+          不得在不存在上述合格 comparison_gap 时，为满足数量要求生成 CandidateInnovation。
+
+
           ==============================
           十、用户已有想法与约束
           ==============================
@@ -24228,6 +24167,7 @@ flowData:
           13. 没有创建 Hypothesis；
           14. 没有把“补充检索”本身作为科研创新；
           15. 输出是单一合法 JSON。
+
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -24239,7 +24179,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 124
+    height: 166
     position:
       x: 10930.986185978856
       y: 3700.286945781831
@@ -24254,7 +24194,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -24836,7 +24776,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -26423,7 +26363,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 454
+    height: 496
     position:
       x: 11845.54066049849
       y: 3834.3303842259506
@@ -26438,7 +26378,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -26691,7 +26631,7 @@ flowData:
     dragging: false
     selected: false
     width: 335
-    height: 100
+    height: 142
     position:
       x: 12268.979775936934
       y: 3902.037890232232
@@ -26706,7 +26646,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -27596,7 +27536,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 74
+    height: 116
     position:
       x: 12681.372347556719
       y: 3941.6231275554183
@@ -27611,7 +27551,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 变量存储器
         nodeType: 基础节点
@@ -29962,11 +29902,11 @@ flowData:
     width: 362
     height: 74
     position:
-      x: 10913.959465574246
-      y: 3992.570054721386
+      x: 10922.664971207207
+      y: 4056.7731587644753
     positionAbsolute:
-      x: 10913.959465574246
-      y: 3992.570054721386
+      x: 10922.664971207207
+      y: 4056.7731587644753
     type: 变量存储器
     data:
       allowInputReference: true
@@ -30033,7 +29973,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 214
+    height: 256
     position:
       x: 9140.617486227795
       y: 3386.223651467787
@@ -30048,7 +29988,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -31719,7 +31659,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 262
+    height: 304
     position:
       x: 8238.178559652271
       y: 4380.622331830242
@@ -31734,7 +31674,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -33472,8 +33412,8 @@ flowData:
   - id: iteration-node-start::a0ee2b4b-53d8-4cc8-9318-08d7b822dd3f
     dragging: false
     selected: false
-    width: 256
-    height: 116
+    width: 66
+    height: 42
     position:
       x: 67.02109375000012
       y: 150
@@ -33485,7 +33425,7 @@ flowData:
       allowInputReference: false
       allowOutputReference: true
       label: 开始
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 开始节点
         nodeType: 基础节点
@@ -33514,8 +33454,8 @@ flowData:
   - id: iteration-node-end::02c85768-9b38-4c01-878b-8b85a1353e05
     dragging: false
     selected: false
-    width: 256
-    height: 116
+    width: 66
+    height: 42
     position:
       x: 66
       y: 295.5
@@ -33525,7 +33465,7 @@ flowData:
     type: 结束节点
     data:
       label: 结束
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 结束节点
         nodeType: 基础节点
@@ -33562,8 +33502,8 @@ flowData:
   - id: ifly-code::61e72306-2052-45ec-97f1-cbfdc33bc2e3
     dragging: false
     selected: false
-    width: 362
-    height: 142
+    width: 274
+    height: 42
     position:
       x: 69.27109375000012
       y: 180.75
@@ -33578,7 +33518,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -33731,8 +33671,8 @@ flowData:
   - id: plugin::f3a789c2-8d83-411d-8e7a-fec1b3a41e01
     dragging: false
     selected: false
-    width: 342
-    height: 142
+    width: 250
+    height: 42
     position:
       x: 71.52108286041855
       y: 219.5
@@ -33747,7 +33687,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 工具
         nodeType: 工具
@@ -33865,8 +33805,8 @@ flowData:
   - id: ifly-code::cf6fecc8-50f8-42da-a9d2-308d29fdf992
     dragging: false
     selected: false
-    width: 362
-    height: 142
+    width: 298
+    height: 42
     position:
       x: 68.55625436920755
       y: 255
@@ -33881,7 +33821,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: ''
+      status: success
       nodeMeta:
         aliasName: 代码
         nodeType: 工具

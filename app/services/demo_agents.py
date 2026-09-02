@@ -9,18 +9,51 @@ from uuid import uuid4
 from app.schemas.agent import AgentRequest
 from app.schemas.enums import ProjectStage, TaskType
 from app.schemas.project import ProjectContextSnapshot, ResearchProjectContext
+from app.persistence.repositories import FormalProjectObject
 
 
 AG01_GOLDEN_SOURCE_TITLE = (
-    "SE-Swin: An improved Swin-Transformer network of self-ensemble feature "
-    "extraction framework for image retrieval"
+    "A hybrid CNN-Transformer network integrating multiscale spatially "
+    "detailed features for medical image segmentation"
 )
-AG01_GOLDEN_SOURCE_DOI = "10.1049/ipr2.12929"
-AG01_GOLDEN_SOURCE_URL = "https://doi.org/10.1049/ipr2.12929"
+AG01_GOLDEN_SOURCE_DOI = "10.1371/journal.pone.0345549"
+AG01_GOLDEN_SOURCE_URL = (
+    "https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0345549"
+)
 AG01_GOLDEN_SOURCE_REFERENCE = (
     f"《{AG01_GOLDEN_SOURCE_TITLE}》；DOI: {AG01_GOLDEN_SOURCE_DOI}；"
-    f"公开落地页: {AG01_GOLDEN_SOURCE_URL}"
+    f"开放全文: {AG01_GOLDEN_SOURCE_URL}"
 )
+AG01_GOLDEN_RESEARCH_TOPIC = "医学图像分割中的 CNN-Transformer 混合方法"
+AG01_GOLDEN_RESEARCH_BACKGROUND = (
+    "本次仅使用一份可公开读取、可核验的 PLOS ONE 全文来源："
+    f"{AG01_GOLDEN_SOURCE_TITLE}，DOI: {AG01_GOLDEN_SOURCE_DOI}，"
+    f"URL: {AG01_GOLDEN_SOURCE_URL}。"
+)
+AG01_GOLDEN_USER_QUERY = (
+    f"请仅核验并分析开放全文《{AG01_GOLDEN_SOURCE_TITLE}》"
+    f"（DOI: {AG01_GOLDEN_SOURCE_DOI}；公开全文：{AG01_GOLDEN_SOURCE_URL}）。"
+    "在该单一来源可核验的范围内输出研究现状/证据、方法比较、研究空白和候选创新点。"
+    "若文中明确将模型与命名基线比较，须分别呈现方法与基线，并仅报告该来源、该数据集与"
+    "该设置下的比较事实。候选创新必须标记为待后续验证的建议；来源无法核验或证据不足时返回 "
+    "partial_success，不得伪造 EvidenceItem、比较、研究空白或候选创新。"
+)
+AG01_GOLDEN_CONTEXT_SNAPSHOT = {
+    "scope": "single_public_source_display_demo",
+    "source_title": AG01_GOLDEN_SOURCE_TITLE,
+    "source_doi": AG01_GOLDEN_SOURCE_DOI,
+    "source_url": AG01_GOLDEN_SOURCE_URL,
+}
+AG01_GOLDEN_CALLER = {"agent_id": "AG00", "agent_version": "1.0.0"}
+
+# The platform-verified AG03 golden fixture: 24 case-level Dice records
+# (8 baseline, 8 complete method, 8 ablation).  These are fictional,
+# deidentified demo values and are never presented as real experiments.
+AG03_GOLDEN_RESULT_VALUES = {
+    "EXP-0001": (0.72, 0.74, 0.71, 0.76, 0.73, 0.75, 0.70, 0.77),
+    "EXP-0002": (0.79, 0.82, 0.78, 0.84, 0.80, 0.83, 0.78, 0.85),
+    "EXP-0003": (0.76, 0.77, 0.75, 0.78, 0.76, 0.79, 0.74, 0.80),
+}
 
 
 @dataclass(frozen=True)
@@ -38,6 +71,15 @@ class DemoAgentSpec:
     bot_id: str
 
 
+class DemoPrerequisiteError(ValueError):
+    """Raised when a linked pipeline call lacks confirmed upstream objects."""
+
+    def __init__(self, agent_key: str, missing_collections: tuple[str, ...]) -> None:
+        self.agent_key = agent_key
+        self.missing_collections = missing_collections
+        super().__init__(f"{agent_key} requires confirmed objects: {', '.join(missing_collections)}")
+
+
 DEMO_AGENT_SPECS: dict[str, DemoAgentSpec] = {
     "ag01": DemoAgentSpec(
         key="ag01",
@@ -46,8 +88,8 @@ DEMO_AGENT_SPECS: dict[str, DemoAgentSpec] = {
         flow_setting_name="ag01_flow_id",
         project_stage=ProjectStage.RESEARCH_POSITIONING,
         title="AG01 研究洞察",
-        input_summary="单篇可核查文献的受控 research_gap 快速模板。",
-        output_summary="单篇证据、方法与数据集、结果边界和研究空白；该快速模板不生成候选创新点。",
+        input_summary="单篇开放全文的受控证据、方法比较、研究空白与候选创新模板。",
+        output_summary="可核验证据、来源内方法比较、受限研究空白与需后续验证的候选创新点。",
         bot_id="AG01_ResearchInsight_DEV",
     ),
     "ag02": DemoAgentSpec(
@@ -120,17 +162,14 @@ def build_demo_agent_request(
     if spec.key == "ag01":
         # Preserve the Gate-proven business context. Root association fields stay
         # scoped to the active project for safe trace and staging behaviour.
-        research_topic = "Image retrieval based on self-ensemble Vision Transformer 的方法与证据边界"
-        background = (
-            "仅验证单篇研究从候选来源、核验、EvidenceItem、Claim、Research Status 到 "
-            f"Research Gap 的完整链路。已知待核验公开来源：{AG01_GOLDEN_SOURCE_REFERENCE}。"
-            "不得将图像检索研究外推为自然图像分类领域结论。"
-        )
+        research_topic = AG01_GOLDEN_RESEARCH_TOPIC
+        background = AG01_GOLDEN_RESEARCH_BACKGROUND
         known_constraints = [
             "最多处理一个候选来源",
-            f"仅核验已知公开来源 DOI: {AG01_GOLDEN_SOURCE_DOI}",
-            "只使用可访问摘要或正文中的事实",
-            "证据不足时必须返回partial_success，不得补充推断",
+            f"仅核验已知开放全文：{AG01_GOLDEN_SOURCE_URL}",
+            "只使用该开放全文可核验的摘要或正文事实",
+            "候选创新必须标记为agent_suggestion并说明证据边界",
+            "证据不足时必须返回partial_success，不得补充推断或伪造证据",
         ]
         pending_confirmations = []
     elif spec.key == "ag04":
@@ -139,6 +178,25 @@ def build_demo_agent_request(
         research_topic = "脱敏图像分割演示学术成果整理"
         background = "仅用于验证已发布工作流的虚构脱敏演示上下文。"
     selected_object_refs, relevant_objects, payload, user_query = _template_parts(spec.key)
+    demo_context_snapshot = {
+        "project_id": project_context.project_id,
+        "project_version": project_context.project_version,
+        "project_stage": spec.project_stage.value,
+        "research_topic": research_topic,
+        "research_background_summary": background,
+        "selected_object_refs": selected_object_refs,
+        "relevant_objects": relevant_objects,
+        "known_constraints": known_constraints,
+        "pending_confirmations": pending_confirmations,
+    }
+    requested_formats = ["structured_json", "summary_text"]
+    caller = {"agent_id": "AG00_Zhiyan_Main", "agent_version": "0.2.0-dev"}
+    if spec.key == "ag01":
+        # Match the platform-proven business input exactly.  The request's root
+        # project fields still provide correlation and pending-update staging.
+        demo_context_snapshot = dict(AG01_GOLDEN_CONTEXT_SNAPSHOT)
+        requested_formats = ["json"]
+        caller = dict(AG01_GOLDEN_CALLER)
     return AgentRequest(
         schema_version="1.0.0",
         request_id=request_id,
@@ -149,23 +207,139 @@ def build_demo_agent_request(
         task_type=spec.task_type,
         user_query=user_query,
         input_files=[],
+        context_snapshot=demo_context_snapshot,
+        payload=payload,
+        requested_output={
+            "language": requested_language,
+            "formats": requested_formats,
+            "citation_required": True,
+        },
+        caller=caller,
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def build_linked_demo_agent_request(
+    spec: DemoAgentSpec,
+    project_context: ResearchProjectContext,
+    context_snapshot: ProjectContextSnapshot,
+    formal_objects: list[FormalProjectObject],
+    *,
+    session_id: str,
+    requested_language: str = "zh-CN",
+) -> AgentRequest:
+    """Build a stage-linked request from confirmed ProjectMemory objects.
+
+    This path never promotes proposed/pending objects.  It reuses the validated
+    Gate payload shape, replacing only the upstream references and relevant
+    object snapshots with objects confirmed in the active project.
+    """
+    allowed_statuses = {"user_confirmed", "expert_confirmed", "validated", "partially_supported"}
+    confirmed = [
+        item
+        for item in formal_objects
+        if item.confirmation_status in allowed_statuses
+        and item.object_status not in {"proposed", "rejected", "pending"}
+    ]
+    by_collection: dict[str, list[FormalProjectObject]] = {}
+    for item in confirmed:
+        by_collection.setdefault(item.object_collection, []).append(item)
+
+    requirements = {
+        "ag02": ("research_questions or candidate_innovations", ("research_questions", "candidate_innovations")),
+        "ag03": ("hypotheses, experiment_plans, evaluation_metrics, and results", ("hypotheses", "experiment_plans", "evaluation_metrics", "results")),
+        "ag04": (
+            "research_questions, candidate_innovations, experiment_plans, conclusions, and results",
+            ("research_questions", "candidate_innovations", "experiment_plans", "conclusions", "results"),
+        ),
+    }
+    if spec.key not in requirements:
+        raise DemoPrerequisiteError(spec.key, ())
+    if spec.key == "ag02":
+        if not (by_collection.get("research_questions") or by_collection.get("candidate_innovations")):
+            raise DemoPrerequisiteError(spec.key, requirements[spec.key][1])
+    else:
+        missing = tuple(collection for collection in requirements[spec.key][1] if not by_collection.get(collection))
+        if missing:
+            raise DemoPrerequisiteError(spec.key, missing)
+
+    if spec.key == "ag04":
+        # When a confirmed Conclusion cites case-level results, exclude the
+        # legacy aggregate result from this request without changing storage.
+        referenced_result_ids = _referenced_result_ids(by_collection.get("conclusions", []))
+        if referenced_result_ids:
+            referenced = set(referenced_result_ids)
+            by_collection["results"] = [
+                item for item in by_collection.get("results", []) if item.object_id in referenced
+            ]
+        if not by_collection.get("results"):
+            raise DemoPrerequisiteError(spec.key, ("results",))
+
+    selected_refs, _relevant, payload, user_query = _template_parts(spec.key)
+    selected_refs = dict(selected_refs)
+    relevant_objects: dict[str, list[dict]] = {}
+    for collection, items in by_collection.items():
+        relevant_objects[collection] = [_project_object_snapshot(item) for item in items]
+
+    id_fields = {
+        "research_questions": "research_question_ids",
+        "candidate_innovations": "innovation_ids",
+        "hypotheses": "hypothesis_ids",
+        "experiment_plans": "experiment_plan_ids",
+        "results": "result_ids",
+    }
+    for collection, field in id_fields.items():
+        selected_refs[field] = [item.object_id for item in by_collection.get(collection, [])]
+
+    if spec.key == "ag02":
+        payload = dict(payload)
+        payload["selected_research_question_ids"] = selected_refs["research_question_ids"]
+        payload["selected_innovation_ids"] = selected_refs["innovation_ids"]
+    elif spec.key == "ag03":
+        payload = dict(payload)
+        payload["hypothesis_ids"] = selected_refs["hypothesis_ids"]
+        payload["experiment_plan_id"] = selected_refs["experiment_plan_ids"][0]
+        payload["result_file_refs"] = []
+        payload["structured_results"] = _ag03_result_payloads(
+            by_collection["results"],
+            by_collection["experiment_plans"],
+            by_collection["evaluation_metrics"],
+        )
+        payload["metric_ids"] = [item.object_id for item in by_collection["evaluation_metrics"]]
+    elif spec.key == "ag04":
+        payload = dict(payload)
+        payload["source_object_ids"] = [
+            *selected_refs["research_question_ids"],
+            *selected_refs["innovation_ids"],
+            *selected_refs["experiment_plan_ids"],
+            *[item.object_id for item in by_collection["conclusions"]],
+            *selected_refs["result_ids"],
+        ]
+
+    token = uuid4().hex[:12].upper()
+    return AgentRequest(
+        schema_version="1.0.0",
+        request_id=f"REQ-LINKED-{spec.key.upper()}-{token}",
+        trace_id=f"TRC-LINKED-{spec.key.upper()}-{token}",
+        project_id=project_context.project_id,
+        base_project_version=project_context.project_version,
+        session_id=session_id,
+        task_type=spec.task_type,
+        user_query=user_query,
+        input_files=[],
         context_snapshot={
             "project_id": project_context.project_id,
             "project_version": project_context.project_version,
             "project_stage": spec.project_stage.value,
-            "research_topic": research_topic,
-            "research_background_summary": background,
-            "selected_object_refs": selected_object_refs,
+            "research_topic": project_context.research_topic,
+            "research_background_summary": project_context.research_background,
+            "selected_object_refs": selected_refs,
             "relevant_objects": relevant_objects,
-            "known_constraints": known_constraints,
-            "pending_confirmations": pending_confirmations,
+            "known_constraints": project_context.research_constraints,
+            "pending_confirmations": [],
         },
         payload=payload,
-        requested_output={
-            "language": requested_language,
-            "formats": ["structured_json", "summary_text"],
-            "citation_required": True,
-        },
+        requested_output={"language": requested_language, "formats": ["structured_json", "summary_text"], "citation_required": True},
         caller={"agent_id": "AG00_Zhiyan_Main", "agent_version": "0.2.0-dev"},
         created_at=datetime.now(timezone.utc),
     )
@@ -178,31 +352,32 @@ def _template_parts(agent_key: str) -> tuple[dict, dict, dict, str]:
             {},
             {},
             {
-                "research_topic": "Image retrieval based on self-ensemble Vision Transformer 的方法与证据边界",
-                "research_background": (
-                    "仅验证单篇研究从候选来源、核验、EvidenceItem、Claim、Research Status 到 "
-                    f"Research Gap 的完整链路。已知待核验公开来源：{AG01_GOLDEN_SOURCE_REFERENCE}。"
-                    "不得将图像检索研究外推为自然图像分类领域结论。"
-                ),
-                "requested_tasks": ["research_gap"],
+                "research_topic": AG01_GOLDEN_RESEARCH_TOPIC,
+                "research_background": AG01_GOLDEN_RESEARCH_BACKGROUND,
+                "requested_tasks": [
+                    "literature_evidence",
+                    "method_comparison",
+                    "research_gap",
+                    "candidate_innovations",
+                ],
                 "existing_ideas": [],
                 "focus_questions": [
-                    f"仅核验《{AG01_GOLDEN_SOURCE_TITLE}》（DOI: {AG01_GOLDEN_SOURCE_DOI}）："
-                    "该研究实际报告了哪些方法、实验数据集和结果，以及当前证据不能支持哪些更广泛结论？",
+                    "该来源报告了哪些医学图像分割任务、数据集、模型构成与结果？",
+                    "该来源中的 CNN-Transformer 混合模型与文中明确点名的基线方法如何比较？",
+                    "在该单一来源的证据边界内，哪些比较或证据覆盖仍不足？",
+                    "基于这些受限证据，可提出哪些待后续验证的候选创新方向？",
                 ],
                 "research_constraints": [
-                    "候选来源最多一个",
-                    "研究问题最多一个",
-                    "不得生成CandidateInnovation",
-                    "不得形成领域整体研究现状结论",
+                    "仅允许使用指定的单一公开来源作为文献事实依据。",
+                    "来源、标题、URL 或摘要不能被核验时，不得构造 EvidenceItem。",
+                    "仅陈述该来源明确报告的内容；不得形成领域级性能排名或确定性研究空白结论。",
+                    "候选创新只能是待后续验证的建议，不得写成已确认创新。",
+                    "任何 MemoryUpdate 必须保持 pending_user，禁止自动写入正式项目知识。",
                 ],
                 "knowledge_base_scope": [],
                 "uploaded_document_refs": [],
             },
-            f"请仅核验并分析已知公开来源《{AG01_GOLDEN_SOURCE_TITLE}》"
-            f"（DOI: {AG01_GOLDEN_SOURCE_DOI}；公开落地页: {AG01_GOLDEN_SOURCE_URL}）。"
-            "梳理其方法、实验数据集和已报告结果，并明确当前证据不能支持哪些结论；"
-            "若该来源无法核验，返回partial_success，且不生成研究空白或候选创新。",
+            AG01_GOLDEN_USER_QUERY,
         )
     if agent_key == "ag02":
         return (
@@ -310,3 +485,94 @@ def _template_parts(agent_key: str) -> tuple[dict, dict, dict, str]:
             "请基于用户已确认的虚构演示对象整理学术结果与讨论草稿结构。",
         )
     raise ValueError(f"Unsupported demo Agent key: {agent_key}")
+
+
+def _project_object_snapshot(item: FormalProjectObject) -> dict:
+    """Copy a stored object and add only missing status metadata for source checks."""
+    snapshot = dict(item.object_json)
+    snapshot.setdefault("object_status", item.object_status)
+    snapshot.setdefault("confirmation_status", item.confirmation_status)
+    return snapshot
+
+
+def _referenced_result_ids(conclusions: list[FormalProjectObject]) -> list[str]:
+    """Collect explicit RES-* references from confirmed conclusion snapshots."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def visit(value: object) -> None:
+        if isinstance(value, dict):
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+        elif isinstance(value, str) and value.startswith("RES-") and value not in seen:
+            seen.add(value)
+            found.append(value)
+
+    for conclusion in conclusions:
+        visit(conclusion.object_json)
+    return found
+
+
+def _ag03_result_payloads(
+    results: list[FormalProjectObject],
+    experiment_plans: list[FormalProjectObject],
+    evaluation_metrics: list[FormalProjectObject],
+) -> list[dict]:
+    """Project result objects into AG03's row contract without changing stored objects.
+
+    The fixed demo stores one aggregate comparison for display.  AG03 validates
+    structured rows using ``experiment_id``, ``metric_id`` and ``value``.  For
+    explicitly marked demo fixtures, ``group_a_mean`` is exposed as the primary
+    value and the comparison fields remain available for interpretation.
+    Non-demo results are passed through unchanged so missing fields remain visible
+    to the workflow rather than being silently invented.
+    """
+    experiment_id = None
+    if experiment_plans:
+        experiments = experiment_plans[0].object_json.get("experiments", [])
+        if isinstance(experiments, list):
+            preferred = next(
+                (
+                    item.get("experiment_id")
+                    for item in experiments
+                    if isinstance(item, dict) and item.get("experiment_type") == "official_comparison"
+                ),
+                None,
+            )
+            experiment_id = preferred or next(
+                (item.get("experiment_id") for item in experiments if isinstance(item, dict)),
+                None,
+            )
+    metric_id = evaluation_metrics[0].object_id if evaluation_metrics else None
+    projected: list[dict] = []
+    for item in results:
+        value = dict(item.object_json)
+        if value.get("demo_only") is True and value.get("result_id") == "RES-DEMO-AG03-001":
+            # Expand the one legacy aggregate fixture into the platform-verified
+            # 24-row case-level golden template.  This is a deterministic fixture
+            # projection only; the stored aggregate object remains unchanged.
+            for experiment_id, values in AG03_GOLDEN_RESULT_VALUES.items():
+                for index, metric_value in enumerate(values, start=1):
+                    projected.append(
+                        {
+                            "result_id": f"RES-DEMO-{experiment_id}-{index:02d}",
+                            "experiment_id": experiment_id,
+                            "metric_id": value.get("metric_id") or metric_id,
+                            "value": metric_value,
+                            "case_id": f"CASE-DEMO-{experiment_id}-{index:02d}",
+                            "demo_only": True,
+                            "data_status": "deidentified_demo_only",
+                            "created_by": "user_structured_input",
+                        }
+                    )
+            continue
+        if value.get("demo_only") is True and value.get("value") is None and value.get("group_a_mean") is not None:
+            value["experiment_id"] = value.get("experiment_id") or experiment_id
+            value["metric_id"] = value.get("metric_id") or metric_id
+            value["value"] = value["group_a_mean"]
+            value["value_source"] = "group_a_mean"
+        projected.append(value)
+    return projected

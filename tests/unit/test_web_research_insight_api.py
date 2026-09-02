@@ -8,6 +8,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
@@ -18,8 +19,17 @@ from app.main import create_app
 from app.persistence.database import create_database_engine, create_session_factory
 from app.persistence.models import AgentTrace, PendingUpdate, Project, ProjectObject
 from app.schemas.agent import AgentRequest, AgentResponse
-from app.schemas.common import Artifact, ErrorItem
-from app.schemas.enums import ArtifactType, ConfirmationStatus, ErrorCode, ObjectStatus, TaskType
+from app.schemas.common import Artifact, ErrorItem, EvidenceItem
+from app.schemas.enums import (
+    ArtifactType,
+    ConfirmationStatus,
+    ContentNature,
+    ErrorCode,
+    EvidenceLevel,
+    EvidenceRelation,
+    ObjectStatus,
+    TaskType,
+)
 from app.schemas.router import RouterDecision, RouterDecisionStatus, RouterRouteTarget
 
 
@@ -34,9 +44,11 @@ class OfflineClient:
         self.response = response
         self.call_state = call_state
         self.calls = 0
+        self.requests: list[AgentRequest] = []
 
     def invoke(self, agent_request: AgentRequest) -> XingchenAg01CallResult:
         self.calls += 1
+        self.requests.append(agent_request)
         if self.response is None:
             return XingchenAg01CallResult(
                 call_state=self.call_state,
@@ -143,10 +155,41 @@ def response_with_memory_update() -> AgentResponse:
 
 
 def demo_response(agent_id: str, task_type: TaskType) -> AgentResponse:
+    evidence = (
+        [
+            EvidenceItem(
+                evidence_id="EVD-DEMO-AG01-001",
+                source_id="SRC-DEMO-AG01-001",
+                source_type="journal_article",
+                evidence_level=EvidenceLevel.B_PEER_REVIEWED,
+                title="Medical Image Segmentation Using Transformer Networks",
+                authors=["Karimi D", "Dou H", "Gholipour A"],
+                year=2022,
+                venue_or_publisher="IEEE Access",
+                doi="10.1109/ACCESS.2022.3156894",
+                url="https://pmc.ncbi.nlm.nih.gov/articles/PMC9159704/",
+                file_id=None,
+                section="Abstract",
+                page=None,
+                evidence_summary="开放全文报告了 Transformer 与 FCN 架构在两个数据集上的受控比较。",
+                content_nature=ContentNature.DOCUMENT_FACT,
+                supports_claim_ids=[],
+                relation=EvidenceRelation.SUPPORTS,
+                relevance_score=0.9,
+                verification_status="verified_metadata",
+                access_status="open_access",
+                created_by="AG01_ResearchInsight",
+                created_at="2026-09-01T00:00:00+00:00",
+            )
+        ]
+        if agent_id == "AG01_ResearchInsight"
+        else []
+    )
     return response_with_memory_update().model_copy(
         update={
             "agent_id": agent_id,
             "task_type": task_type,
+            "evidence": evidence,
             "artifacts": [
                 Artifact(
                     artifact_id="ART-DEMO-OUTPUT-001",
@@ -337,6 +380,106 @@ def test_fixed_ag02_template_stages_updates_without_formal_writes(tmp_path: Path
         engine.dispose()
 
 
+def test_ag02_demo_links_to_confirmed_ag01_object_when_project_has_upstream_memory(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    ag01_client = OfflineClient(response=demo_response("AG01_ResearchInsight", TaskType.RESEARCH_INSIGHT))
+    ag02_client = OfflineClient(response=demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN))
+    client, engine, session_factory = build_client(tmp_path, offline_client, demo_client=ag01_client)
+    client.app.state.demo_agent_client_lease_factory = lambda spec: (ag02_client if spec.key == "ag02" else ag01_client, None)
+    try:
+        project = create_project(client, session_id="linked-pipeline-session")
+        ag01 = client.post(
+            f"/api/projects/{project['project_id']}/demo-agents/ag01",
+            json={"session_id": "linked-pipeline-session", "requested_language": "zh-CN"},
+        )
+        assert ag01.status_code == 200
+        with session_factory() as session:
+            repository = projects_module.ProjectMemoryRepository(session)
+            pending = repository.list_pending_updates(project["project_id"])
+            candidate = next(
+                item for item in pending if item.memory_update.target_collection == "candidate_innovations"
+            )
+        confirmed = client.post(
+            f"/api/projects/{project['project_id']}/pending-updates/{candidate.update_id}/confirm",
+            json={},
+        )
+        assert confirmed.status_code == 200
+        confirmed_project_version = confirmed.json()["project_version"]
+        ag02 = client.post(
+            f"/api/projects/{project['project_id']}/demo-agents/ag02",
+            json={"session_id": "linked-pipeline-session", "requested_language": "zh-CN"},
+        )
+        assert ag02.status_code == 200
+        assert ag02.json()["execution_mode"] == "project_linked"
+        assert ag02_client.calls == 1
+        linked_request = ag02_client.requests[0]
+        assert linked_request.base_project_version == confirmed_project_version
+        assert linked_request.payload["selected_innovation_ids"] == [candidate.memory_update.target_object_id]
+        assert linked_request.context_snapshot["selected_object_refs"]["innovation_ids"] == [
+            candidate.memory_update.target_object_id
+        ]
+        assert linked_request.context_snapshot["relevant_objects"]["candidate_innovations"][0]["confirmation_status"] == (
+            "user_confirmed"
+        )
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("agent_key", "missing_collection"),
+    [("ag03", "hypotheses"), ("ag04", "research_questions")],
+)
+def test_later_demo_agents_block_until_their_required_objects_are_confirmed(
+    tmp_path: Path,
+    agent_key: str,
+    missing_collection: str,
+) -> None:
+    ag01_client = OfflineClient(response=demo_response("AG01_ResearchInsight", TaskType.RESEARCH_INSIGHT))
+    downstream_client = OfflineClient(response=demo_response(
+        "AG03_ResultValidation" if agent_key == "ag03" else "AG04_AcademicOutput",
+        TaskType.RESULT_VALIDATION if agent_key == "ag03" else TaskType.ACADEMIC_OUTPUT,
+    ))
+    client, engine, session_factory = build_client(tmp_path, ag01_client, demo_client=ag01_client)
+    client.app.state.demo_agent_client_lease_factory = lambda spec: (
+        downstream_client if spec.key == agent_key else ag01_client,
+        None,
+    )
+    try:
+        project = create_project(client, session_id="linked-block-session")
+        ag01 = client.post(
+            f"/api/projects/{project['project_id']}/demo-agents/ag01",
+            json={"session_id": "linked-block-session", "requested_language": "zh-CN"},
+        )
+        assert ag01.status_code == 200
+        with session_factory() as session:
+            repository = projects_module.ProjectMemoryRepository(session)
+            candidate = next(
+                item
+                for item in repository.list_pending_updates(project["project_id"])
+                if item.memory_update.target_collection == "candidate_innovations"
+            )
+        confirmed = client.post(
+            f"/api/projects/{project['project_id']}/pending-updates/{candidate.update_id}/confirm",
+            json={},
+        )
+        assert confirmed.status_code == 200
+
+        blocked = client.post(
+            f"/api/projects/{project['project_id']}/demo-agents/{agent_key}",
+            json={"session_id": "linked-block-session", "requested_language": "zh-CN"},
+        )
+        payload = blocked.json()
+        assert blocked.status_code == 200
+        assert payload["call_state"] == "blocked"
+        assert payload["response_status"] == "blocked"
+        assert payload["error_count"] == 1
+        assert payload["errors"][0]["error_code"] == "E203_OBJECT_STATUS_NOT_ALLOWED"
+        assert missing_collection in payload["missing_collections"]
+        assert downstream_client.calls == 0
+    finally:
+        engine.dispose()
+
+
 def test_fixed_ag01_template_uses_the_demo_boundary_and_stages_without_formal_writes(tmp_path: Path) -> None:
     offline_client = OfflineClient(response=response_with_memory_update())
     ag01_client = OfflineClient(
@@ -358,6 +501,23 @@ def test_fixed_ag01_template_uses_the_demo_boundary_and_stages_without_formal_wr
         assert payload["failure_category"] is None
         assert payload["http_status"] is None
         assert payload["artifacts"]
+        assert payload["evidence"] == [
+            {
+                "title": "Medical Image Segmentation Using Transformer Networks",
+                "authors": ["Karimi D", "Dou H", "Gholipour A"],
+                "year": 2022,
+                "venue_or_publisher": "IEEE Access",
+                "doi": "10.1109/ACCESS.2022.3156894",
+                "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9159704/",
+                "section": "Abstract",
+                "evidence_summary": "开放全文报告了 Transformer 与 FCN 架构在两个数据集上的受控比较。",
+                "evidence_level": "B_peer_reviewed",
+                "verification_status": "verified_metadata",
+                "access_status": "open_access",
+            }
+        ]
+        assert "evidence_id" not in payload["evidence"][0]
+        assert "source_id" not in payload["evidence"][0]
         assert ag01_client.calls == 1
         with session_factory() as session:
             trace = session.scalar(select(AgentTrace))

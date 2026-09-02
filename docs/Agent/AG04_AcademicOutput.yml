@@ -123,9 +123,9 @@ flowData:
           {{response_json}}
           {{summary_text}}
           {{status}}
-        streamOutput: false
+        streamOutput: true
         templateErrMsg: ''
-        outputMode: 1
+        outputMode: 0
       icon: https://oss-beijing-m8.openstorage.cn/pro-bucket/sparkBot/common/workflow/icon/end-node-icon.png
       description: 工作流的结束节点，用于输出工作流运行后的最终结果。
       updatable: false
@@ -596,19 +596,20 @@ flowData:
               "author_year_placeholder"
           }
 
+          # Prefer an object's own primary key before nested experiment/metric references.
           ID_KEYS = [
+              "result_id",
+              "academic_material_id",
+              "conclusion_id",
               "research_question_id",
               "innovation_id",
               "hypothesis_id",
               "experiment_plan_id",
-              "experiment_id",
-              "metric_id",
-              "result_id",
-              "conclusion_id",
-              "artifact_id",
               "evidence_id",
-              "academic_material_id",
-              "file_id"
+              "artifact_id",
+              "file_id",
+              "experiment_id",
+              "metric_id"
           ]
 
 
@@ -1534,18 +1535,20 @@ flowData:
           import re
 
 
+          # Keep result_id ahead of nested experiment_id/metric_id references.
           ID_KEYS = [
+              "result_id",
+              "academic_material_id",
+              "conclusion_id",
               "research_question_id",
               "innovation_id",
               "hypothesis_id",
               "experiment_plan_id",
-              "experiment_id",
-              "metric_id",
-              "result_id",
-              "conclusion_id",
-              "artifact_id",
               "evidence_id",
-              "academic_material_id"
+              "artifact_id",
+              "file_id",
+              "experiment_id",
+              "metric_id"
           ]
 
           NUMERIC_KEYS = {

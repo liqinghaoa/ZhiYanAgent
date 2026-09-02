@@ -644,6 +644,123 @@ class ProjectMemoryRepository:
         self._session.flush()
         return self._to_pending_update_record(pending_update)
 
+    def confirm_pending_updates(
+        self,
+        project_id: str,
+        update_ids: Sequence[str],
+        confirmed_by: str,
+        confirmation_note: str | None = None,
+    ) -> list[PendingUpdateRecord]:
+        """Confirm one same-version batch atomically and increment the project once."""
+        normalized_ids = list(dict.fromkeys(update_ids))
+        if not normalized_ids:
+            raise ValueError("At least one pending update is required.")
+        if len(normalized_ids) != len(list(update_ids)):
+            raise DuplicatePendingUpdateError("The confirmation batch contains duplicate update IDs.")
+
+        project = self._require_project(project_id)
+        pending_updates = [self._require_pending_update(project_id, update_id) for update_id in normalized_ids]
+        memory_updates = [MemoryUpdate.model_validate(record.memory_update_json) for record in pending_updates]
+        base_versions = {update.base_project_version for update in memory_updates}
+        if base_versions != {project.project_version}:
+            raise ProjectVersionConflictError(
+                "All MemoryUpdates in the confirmation batch must match the current project version."
+            )
+        source_agents = {update.source_agent for update in memory_updates}
+        if len(source_agents) != 1:
+            raise ValueError("A confirmation batch must contain updates from one source Agent.")
+
+        prepared: list[tuple[PendingUpdate, MemoryUpdate, str, str]] = []
+        target_ids: set[str] = set()
+        for pending_update, memory_update in zip(pending_updates, memory_updates, strict=True):
+            id_field, object_type = self._supported_append_collection(memory_update)
+            if memory_update.new_value.get(id_field) != memory_update.target_object_id:
+                raise TargetObjectMismatchError(
+                    "MemoryUpdate target_object_id does not match the target object's ID field."
+                )
+            if memory_update.target_object_id in target_ids:
+                raise DuplicateProjectObjectError("A confirmation batch contains duplicate target object IDs.")
+            target_ids.add(memory_update.target_object_id)
+            existing_record_id = self._session.scalar(
+                select(ProjectObject.record_id).where(
+                    ProjectObject.project_id == project_id,
+                    ProjectObject.object_id == memory_update.target_object_id,
+                )
+            )
+            if existing_record_id is not None:
+                raise DuplicateProjectObjectError(
+                    "A formal project object with this project ID and object ID already exists."
+                )
+            prepared.append((pending_update, memory_update, id_field, object_type))
+
+        confirmed_at = utc_now()
+        previous_project_version = project.project_version
+        next_project_version = previous_project_version + 1
+        confirmed_objects: list[ProjectObject] = []
+        for pending_update, memory_update, _id_field, object_type in prepared:
+            object_json = dict(memory_update.new_value)
+            if "confirmation_status" in object_json:
+                object_json["confirmation_status"] = "user_confirmed"
+            if object_json.get("object_status") == "proposed":
+                object_json["object_status"] = "user_confirmed"
+            confirmed_objects.append(
+                ProjectObject(
+                    object_id=memory_update.target_object_id,
+                    project_id=project_id,
+                    object_collection=memory_update.target_collection,
+                    object_type=object_type,
+                    object_status=object_json.get("object_status", "user_confirmed"),
+                    confirmation_status="user_confirmed",
+                    content_nature=object_json.get("content_nature"),
+                    source_agent=memory_update.source_agent,
+                    source_agent_version=None,
+                    schema_version="1.0.0",
+                    object_version=1,
+                    object_json=object_json,
+                    created_at=self._object_created_at(object_json, memory_update.created_at),
+                    updated_at=confirmed_at,
+                )
+            )
+            pending_update.processing_status = "confirmed"
+            pending_update.processed_at = confirmed_at
+            pending_update.processed_by = confirmed_by
+            pending_update.processing_note = confirmation_note
+
+        version_record_id = generate_version_record_id()
+        version_record = ProjectObject(
+            object_id=version_record_id,
+            project_id=project_id,
+            object_collection="version_history",
+            object_type="VersionRecord",
+            object_status="user_confirmed",
+            confirmation_status="user_confirmed",
+            content_nature=None,
+            source_agent=next(iter(source_agents)),
+            source_agent_version=None,
+            schema_version="1.0.0",
+            object_version=1,
+            object_json={
+                "version_record_id": version_record_id,
+                "project_version": next_project_version,
+                "previous_project_version": previous_project_version,
+                "change_type": "append_batch",
+                "changed_object_ids": [update.target_object_id for update in memory_updates],
+                "change_summary": "经用户确认批量写入正式项目对象",
+                "change_reason": "专业 Agent 输出，经用户确认写入",
+                "changed_by": confirmed_by,
+                "source_agent": next(iter(source_agents)),
+                "confirmation_status": "user_confirmed",
+                "created_at": confirmed_at.isoformat(),
+            },
+            created_at=confirmed_at,
+            updated_at=confirmed_at,
+        )
+        project.project_version = next_project_version
+        project.updated_at = confirmed_at
+        self._session.add_all([*confirmed_objects, version_record])
+        self._session.flush()
+        return [self._to_pending_update_record(record) for record in pending_updates]
+
     def reject_pending_update(
         self,
         project_id: str,

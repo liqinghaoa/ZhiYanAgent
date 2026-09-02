@@ -13,11 +13,36 @@ from app.adapters.xingchen.ag01_client import XingchenAg01Client, XingchenAg01Co
 from app.core.config import Settings
 from app.services.ag01_execution import Ag01Invoker
 from app.services.demo_agents import DemoAgentSpec
+from app.services.router import DeterministicRouter
+from app.services.spark_router import SparkRouterClient, SparkRouterConfig
 
 
 Ag01ClientLease = tuple[Ag01Invoker, Callable[[], None] | None]
 Ag01ClientLeaseFactory = Callable[[], Ag01ClientLease]
 DemoAgentClientLeaseFactory = Callable[[DemoAgentSpec], Ag01ClientLease]
+
+
+def create_spark_router(settings: Settings, http_client: httpx.Client | None = None) -> SparkRouterClient:
+    """Build the optional Spark Router from already-loaded settings.
+
+    The caller owns an injected client when supplied.  This helper deliberately
+    does not read environment files or change the application's default Router.
+    """
+    import httpx
+
+    active_client = http_client or httpx.Client(
+        timeout=httpx.Timeout(settings.spark_router_timeout_seconds)
+    )
+    return SparkRouterClient(
+        SparkRouterConfig(
+            api_base=settings.spark_api_base,
+            api_password=settings.spark_router_api_password,
+            model=settings.spark_router_model or "4.0Ultra",
+            temperature=settings.spark_router_temperature or 0.0,
+        ),
+        active_client,
+        fallback=DeterministicRouter(),
+    )
 
 
 def get_database_session(request: Request) -> Generator[Session, None, None]:
@@ -78,9 +103,11 @@ def create_demo_agent_client_lease_factory(settings: Settings) -> DemoAgentClien
                 flow_id=getattr(settings, spec.flow_setting_name),
                 expected_agent_id=spec.agent_id,
                 expected_task_type=spec.task_type,
-                workflow_uid="AG00_Zhiyan_Main",
+                workflow_uid=None if spec.key == "ag01" else "AG00_Zhiyan_Main",
                 bot_id=spec.bot_id,
-                use_streaming_workflow_api=spec.key == "ag01",
+                # AG01 and AG04 use the synchronous SSE workflow path.  The
+                # platform workflow must have a streaming end node enabled.
+                use_streaming_workflow_api=spec.key in {"ag01", "ag04"},
             ),
             http_client,
         )

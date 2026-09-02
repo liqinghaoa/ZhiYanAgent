@@ -194,7 +194,7 @@ def test_async_demo_mode_times_out_without_resubmitting_execution() -> None:
     assert paths.count("/workflow/v1/async/chat/result") == 2
 
 
-def test_streaming_demo_mode_discards_process_frames_and_validates_stop_frame() -> None:
+def test_streaming_demo_mode_uses_public_response_before_an_empty_stop_frame() -> None:
     captured: dict[str, Any] = {}
     public_response_frame = load_mock_fixture("xingchen_ag01_mock_success.json")
     public_response_frame["choices"][0]["finish_reason"] = None
@@ -230,6 +230,10 @@ def test_streaming_demo_mode_discards_process_frames_and_validates_stop_frame() 
     assert result.agent_response is not None
     assert result.failure_category is None
     assert result.http_status == 200
+    assert result.response_json is not None
+    assert json.loads(result.response_json)["response_id"] == (
+        public_response_frame["choices"][0]["delta"]["content"]["response_id"]
+    )
     assert captured["accept"] == "text/event-stream"
     assert captured["body"]["stream"] is True
 

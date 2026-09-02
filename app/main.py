@@ -27,6 +27,7 @@ def create_app(
     session_factory: sessionmaker[Session] | None = None,
     ag01_client_lease_factory: Ag01ClientLeaseFactory | None = None,
     demo_agent_client_lease_factory: DemoAgentClientLeaseFactory | None = None,
+    router: object | None = None,
 ) -> FastAPI:
     """Create the local web entry without migrations, Agent calls, or startup database work."""
     active_settings = settings or get_settings()
@@ -46,7 +47,7 @@ def create_app(
     application.state.demo_agent_client_lease_factory = (
         demo_agent_client_lease_factory or create_demo_agent_client_lease_factory(active_settings)
     )
-    application.state.router = DeterministicRouter()
+    application.state.router = router if router is not None else DeterministicRouter()
     application.include_router(create_health_router(active_settings.app_env))
     application.include_router(create_projects_router())
     application.include_router(create_web_router())

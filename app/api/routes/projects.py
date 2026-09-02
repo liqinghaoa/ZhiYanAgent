@@ -28,7 +28,12 @@ from app.schemas.project import ProjectProfileUpdate
 from app.schemas.router import RouterDecisionStatus, RouterRouteTarget, RoutingInput
 from app.services.ag01_execution import execute_ag01_request
 from app.services.context_resolution import resolve_project_context
-from app.services.demo_agents import build_demo_agent_request, get_demo_agent_spec
+from app.services.demo_agents import (
+    DemoPrerequisiteError,
+    build_demo_agent_request,
+    build_linked_demo_agent_request,
+    get_demo_agent_spec,
+)
 from app.services.request_preparation import prepare_ag01_request
 
 
@@ -103,6 +108,31 @@ class PendingUpdateDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     processing_note: str | None = None
+
+    @field_validator("processing_note")
+    @classmethod
+    def normalize_optional_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized_value = value.strip()
+        return normalized_value or None
+
+
+class PendingUpdateBatchDecisionRequest(BaseModel):
+    """Page-only request for confirming one same-version batch of proposals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    update_ids: list[str] = Field(min_length=1)
+    processing_note: str | None = None
+
+    @field_validator("update_ids")
+    @classmethod
+    def normalize_update_ids(cls, value: list[str]) -> list[str]:
+        normalized = [item.strip() for item in value]
+        if any(not item for item in normalized) or len(set(normalized)) != len(normalized):
+            raise ValueError("update_ids must contain unique non-blank values")
+        return normalized
 
     @field_validator("processing_note")
     @classmethod
@@ -310,13 +340,63 @@ def create_projects_router() -> APIRouter:
         if project_context is None or context_snapshot is None:
             return _error_response([_project_not_found_error()], status_code=404)
 
-        agent_request = build_demo_agent_request(
-            spec,
-            project_context,
-            context_snapshot,
-            session_id=body.session_id,
-            requested_language=body.requested_language,
-        )
+        formal_objects = repository.get_objects(project_id) or []
+        execution_mode = "fixed_gate_fixture"
+        try:
+            if spec.key != "ag01" and formal_objects:
+                agent_request = build_linked_demo_agent_request(
+                    spec,
+                    project_context,
+                    context_snapshot,
+                    formal_objects,
+                    session_id=body.session_id,
+                    requested_language=body.requested_language,
+                )
+                execution_mode = "project_linked"
+            else:
+                agent_request = build_demo_agent_request(
+                    spec,
+                    project_context,
+                    context_snapshot,
+                    session_id=body.session_id,
+                    requested_language=body.requested_language,
+                )
+        except DemoPrerequisiteError as error:
+            return {
+                "agent_key": spec.key,
+                "agent_title": spec.title,
+                "template_input": spec.input_summary,
+                "expected_outputs": spec.output_summary,
+                "execution_mode": "project_linked",
+                "call_state": "blocked",
+                "failure_category": None,
+                "http_status": None,
+                "correlation_checks": {},
+                "response_status": "blocked",
+                "summary_text": "该阶段尚缺少上游已确认项目对象，尚未调用专业 Agent。",
+                "artifacts": [],
+                "evidence": [],
+                "artifact_count": 0,
+                "evidence_count": 0,
+                "memory_update_count": 0,
+                "warning_count": 0,
+                "error_count": 1,
+                "warnings": [],
+                "errors": [
+                    {
+                        "error_code": ErrorCode.OBJECT_STATUS_NOT_ALLOWED.value,
+                        "message": "该阶段所需的上游对象尚未全部确认。",
+                        "field": "project_objects",
+                        "recoverable": True,
+                        "suggested_action": "先确认上游 Agent 生成的项目对象，再继续当前阶段。",
+                    }
+                ],
+                "new_pending_count": 0,
+                "pending_update_count": len(repository.list_pending_updates(project_id)),
+                "project_version": project_context.project_version,
+                "ai_generated_notice": _AI_GENERATED_NOTICE,
+                "missing_collections": list(error.missing_collections),
+            }
         client, close_client = request.app.state.demo_agent_client_lease_factory(spec)
         try:
             execution = execute_ag01_request(
@@ -344,6 +424,7 @@ def create_projects_router() -> APIRouter:
             "agent_title": spec.title,
             "template_input": spec.input_summary,
             "expected_outputs": spec.output_summary,
+            "execution_mode": execution_mode,
             "call_state": execution.call_result.call_state.value,
             "failure_category": (execution.call_result.failure_category.value if execution.call_result.failure_category else None),
             "http_status": execution.call_result.http_status,
@@ -351,6 +432,7 @@ def create_projects_router() -> APIRouter:
             "response_status": response.status.value if response is not None else None,
             "summary_text": response.summary_text if response is not None else None,
             "artifacts": _display_artifacts(response),
+            "evidence": _display_evidence(response) if spec.key == "ag01" else [],
             "artifact_count": len(response.artifacts) if response is not None else 0,
             "evidence_count": len(response.evidence) if response is not None else 0,
             "memory_update_count": len(response.memory_updates) if response is not None else 0,
@@ -387,6 +469,39 @@ def create_projects_router() -> APIRouter:
                 ).model_dump(mode="json")
                 for record in repository.list_pending_updates(project_id)
             ]
+        }
+
+    @router.post("/{project_id}/pending-updates/confirm-batch", response_model=None)
+    def confirm_pending_updates_batch(
+        project_id: ProjectId,
+        body: PendingUpdateBatchDecisionRequest,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        """Confirm one same-version batch through the ProjectMemory transaction."""
+        repository = ProjectMemoryRepository(session)
+        if repository.get_project_context(project_id) is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        try:
+            repository.confirm_pending_updates(
+                project_id,
+                body.update_ids,
+                confirmed_by="local_demo_user",
+                confirmation_note=body.processing_note,
+            )
+            session.commit()
+        except Exception as error:
+            session.rollback()
+            return _pending_update_decision_error_response(error)
+
+        review = repository.get_project_review(project_id)
+        if review is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        return {
+            "pending_status": "confirmed",
+            "confirmed_count": len(body.update_ids),
+            "project_version": review.project_version,
+            "version_record": _version_record_summary(review.latest_version_record),
+            "review": _project_review_payload(review),
         }
 
     @router.post("/{project_id}/pending-updates/{update_id}/confirm", response_model=None)
@@ -568,6 +683,28 @@ def _display_artifacts(response) -> list[dict]:
             "structured_data": artifact.structured_data,
         }
         for artifact in response.artifacts
+    ]
+
+
+def _display_evidence(response) -> list[dict]:
+    """Project only public, citation-facing EvidenceItem fields for the AG01 result card."""
+    if response is None:
+        return []
+    return [
+        {
+            "title": evidence.title,
+            "authors": evidence.authors,
+            "year": evidence.year,
+            "venue_or_publisher": evidence.venue_or_publisher,
+            "doi": evidence.doi,
+            "url": evidence.url,
+            "section": evidence.section,
+            "evidence_summary": evidence.evidence_summary,
+            "evidence_level": evidence.evidence_level.value,
+            "verification_status": evidence.verification_status,
+            "access_status": evidence.access_status,
+        }
+        for evidence in response.evidence
     ]
 
 
