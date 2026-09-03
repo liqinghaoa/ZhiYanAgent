@@ -135,7 +135,7 @@ def test_ag01_and_ag04_fixed_demos_use_the_streaming_workflow_client() -> None:
         assert ag01_client._config.use_streaming_workflow_api is True
         assert ag01_client._config.use_async_workflow_api is False
         assert ag01_client._config.workflow_uid is None
-        assert ag02_client._config.use_streaming_workflow_api is False
+        assert ag02_client._config.use_streaming_workflow_api is True
         assert ag02_client._config.workflow_uid == "AG00_Zhiyan_Main"
         assert ag04_client._config.use_streaming_workflow_api is True
         assert ag04_client._config.use_async_workflow_api is False
@@ -240,6 +240,65 @@ def test_linked_ag02_template_uses_only_confirmed_upstream_objects(
     assert request.context_snapshot["selected_object_refs"]["innovation_ids"] == ["INN-LINKED-0001"]
     assert request.context_snapshot["relevant_objects"]["candidate_innovations"][0]["innovation_id"] == "INN-LINKED-0001"
     assert request.payload["dataset_conditions"]["data_status"] == "deidentified_demo_only"
+
+
+def test_linked_ag02_template_scopes_multiple_questions_to_one_comparison_question(
+    project_context: ResearchProjectContext,
+    context_snapshot: ProjectContextSnapshot,
+) -> None:
+    spec = get_demo_agent_spec("ag02")
+    assert spec is not None
+    now = datetime.now(timezone.utc)
+
+    def research_question(object_id: str, question: str) -> FormalProjectObject:
+        return FormalProjectObject(
+            object_id=object_id,
+            object_collection="research_questions",
+            object_type="ResearchQuestion",
+            object_status="user_confirmed",
+            confirmation_status="user_confirmed",
+            object_version=1,
+            content_nature="cross_source_inference",
+            source_agent="AG01_ResearchInsight",
+            source_agent_version="0.2.0-dev",
+            schema_version="1.0.0",
+            created_at=now,
+            updated_at=now,
+            object_json={"research_question_id": object_id, "question": question},
+        )
+
+    innovation = FormalProjectObject(
+        object_id="INN-LINKED-0002",
+        object_collection="candidate_innovations",
+        object_type="CandidateInnovation",
+        object_status="user_confirmed",
+        confirmation_status="user_confirmed",
+        object_version=1,
+        content_nature="agent_suggestion",
+        source_agent="AG01_ResearchInsight",
+        source_agent_version="0.2.0-dev",
+        schema_version="1.0.0",
+        created_at=now,
+        updated_at=now,
+        object_json={"innovation_id": "INN-LINKED-0002"},
+    )
+    request = build_linked_demo_agent_request(
+        spec,
+        project_context,
+        context_snapshot,
+        [
+            research_question("RQ-01-01", "当前来源报告了哪些任务和结果？"),
+            research_question("RQ-01-02", "模型结构包含哪些模块？"),
+            research_question("RQ-01-03", "在统一条件下比较两种方法的实验结果如何？"),
+            research_question("RQ-01-04", "哪些证据覆盖仍然不足？"),
+            innovation,
+        ],
+        session_id="linked-ag02-focused-session",
+    )
+
+    assert request.context_snapshot["selected_object_refs"]["research_question_ids"] == ["RQ-01-03"]
+    assert request.payload["selected_research_question_ids"] == ["RQ-01-03"]
+    assert len(request.context_snapshot["relevant_objects"]["research_questions"]) == 1
 
 
 def test_linked_ag03_demo_result_projection_matches_workflow_row_contract(

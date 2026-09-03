@@ -105,9 +105,10 @@ def create_demo_agent_client_lease_factory(settings: Settings) -> DemoAgentClien
                 expected_task_type=spec.task_type,
                 workflow_uid=None if spec.key == "ag01" else "AG00_Zhiyan_Main",
                 bot_id=spec.bot_id,
-                # AG01 and AG04 use the synchronous SSE workflow path.  The
-                # platform workflow must have a streaming end node enabled.
-                use_streaming_workflow_api=spec.key in {"ag01", "ag04"},
+                # Long-running fixed Demos use the synchronous SSE workflow
+                # path. The corresponding platform end node must have its
+                # streaming output switch enabled before publication.
+                use_streaming_workflow_api=spec.key in {"ag01", "ag02", "ag04"},
             ),
             http_client,
         )

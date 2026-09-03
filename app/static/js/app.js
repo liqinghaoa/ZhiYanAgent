@@ -1,5 +1,6 @@
 (() => {
-  const state = { project: null };
+  const CLIENT_REQUEST_TIMEOUT_MS = 12 * 60 * 1000;
+  const state = { project: null, activeRequest: null };
   const demoAgents = {
     ag01: { title: "AG01 研究洞察", buttonId: "run-ag01-demo", stateId: "ag01-demo-call-state" },
     ag02: { title: "AG02 实验设计", buttonId: "run-ag02", stateId: "ag02-call-state" },
@@ -15,13 +16,100 @@
   }
 
   async function requestJson(url, options = {}) {
-    const response = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
-    const body = await response.json();
+    let response;
+    try {
+      response = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+    } catch (error) {
+      if (error?.name === "AbortError") throw error;
+      const networkError = new Error("NETWORK_ERROR");
+      networkError.code = "NETWORK_ERROR";
+      throw networkError;
+    }
+    let body;
+    try {
+      body = await response.json();
+    } catch (_error) {
+      const parseError = new Error("INVALID_RESPONSE");
+      parseError.code = "INVALID_RESPONSE";
+      throw parseError;
+    }
     if (!response.ok) {
-      const error = body.errors?.[0];
-      throw new Error(error?.error_code || "请求失败");
+      const error = body?.errors?.[0];
+      const mapped = new Error(error?.error_code || `HTTP_${response.status}`);
+      mapped.code = mapped.message;
+      mapped.httpStatus = response.status;
+      throw mapped;
     }
     return body;
+  }
+
+  function setActiveRequest(label) {
+    if (state.activeRequest) return null;
+    const controller = new AbortController();
+    const activeRequest = { controller, timeoutId: null, label, timedOut: false };
+    activeRequest.timeoutId = window.setTimeout(() => {
+      activeRequest.timedOut = true;
+      controller.abort();
+    }, CLIENT_REQUEST_TIMEOUT_MS);
+    state.activeRequest = activeRequest;
+    byId("active-request").classList.remove("hidden");
+    byId("active-request-status").textContent = `${label}正在处理，页面将在 12 分钟后停止等待。`;
+    byId("cancel-active-request").disabled = false;
+    updateResearchInsightAvailability();
+    updateDemoAgentAvailability();
+    return controller.signal;
+  }
+
+  function clearActiveRequest() {
+    if (!state.activeRequest) return;
+    window.clearTimeout(state.activeRequest.timeoutId);
+    state.activeRequest = null;
+    byId("active-request").classList.add("hidden");
+    byId("cancel-active-request").disabled = true;
+    updateResearchInsightAvailability();
+    updateDemoAgentAvailability();
+  }
+
+  function requestErrorMessage(error, fallback) {
+    const code = error?.code || error?.message;
+    const messages = {
+      E101_MISSING_REQUIRED_FIELD: "研究洞察需要先补充研究主题和研究背景。",
+      E102_SCHEMA_VALIDATION_FAILED: "服务返回内容未通过结构校验，请稍后重试。",
+      E200_PROJECT_NOT_FOUND: "项目不存在，请重新新建或恢复项目。",
+      E201_PROJECT_VERSION_CONFLICT: "项目已被更新，请刷新项目后再提交。",
+      E203_OBJECT_STATUS_NOT_ALLOWED: "该阶段所需对象尚未确认，请先处理待确认更新。",
+      E301_WORKFLOW_TIMEOUT: "服务端工作流超时，页面未将其标记为成功。",
+      E302_SUBFLOW_FAILED: "专业 Agent 调用失败，未产生可确认写入。",
+      E500_INTERNAL_ERROR: "服务暂时不可用，请稍后重试。",
+      NETWORK_ERROR: "网络连接失败，请检查连接后重试。",
+      INVALID_RESPONSE: "服务返回了无法识别的内容，请稍后重试。",
+    };
+    return messages[code] || fallback;
+  }
+
+  async function runAgentRequest(label, url, options) {
+    const signal = setActiveRequest(label);
+    if (!signal) {
+      showMessage("已有调用正在处理，请等待完成或取消当前调用。", true);
+      return null;
+    }
+    try {
+      return await requestJson(url, { ...options, signal });
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        showMessage(
+          state.activeRequest?.timedOut
+            ? "页面等待已超过 12 分钟；请刷新回顾后确认服务端状态。"
+            : "本次页面等待已取消；请刷新回顾后确认服务端状态。",
+          true
+        );
+      } else {
+        showMessage(requestErrorMessage(error, `${label}请求未完成，请稍后重试。`), true);
+      }
+      return null;
+    } finally {
+      clearActiveRequest();
+    }
   }
 
   function renderProject(project) {
@@ -49,6 +137,12 @@
     byId("review-latest-version").textContent = latest
       ? `${latest.change_type}（版本 ${latest.project_version}）`
       : "暂无";
+    const formatCounts = (counts) => {
+      if (!counts || !Object.keys(counts).length) return "暂无";
+      return Object.entries(counts).map(([key, value]) => `${key}：${value}`).join("；");
+    };
+    byId("review-collection-counts").textContent = formatCounts(review.object_counts_by_collection);
+    byId("review-confirmation-counts").textContent = formatCounts(review.object_counts_by_confirmation_status);
   }
 
   function updateResearchInsightAvailability() {
@@ -56,7 +150,11 @@
       state.project && state.project.research_topic && state.project.research_topic.trim()
         && state.project.research_background && state.project.research_background.trim()
     );
-    byId("run-ag01").disabled = !ready;
+    byId("run-ag01").disabled = !ready || Boolean(state.activeRequest);
+    if (state.activeRequest) {
+      byId("ag01-call-state").textContent = "当前有调用正在处理；其余 Agent 操作已暂时锁定。";
+      return;
+    }
     byId("ag01-call-state").textContent = ready
       ? "研究资料已满足本轮调用前置条件。"
       : "请先填写研究主题和研究背景。";
@@ -64,8 +162,12 @@
 
   function updateDemoAgentAvailability() {
     Object.values(demoAgents).forEach((agent) => {
-      const ready = Boolean(state.project);
+      const ready = Boolean(state.project) && !state.activeRequest;
       byId(agent.buttonId).disabled = !ready;
+      if (state.activeRequest) {
+        byId(agent.stateId).textContent = "当前有调用正在处理；其余 Agent 操作已暂时锁定。";
+        return;
+      }
       byId(agent.stateId).textContent = ready
         ? "固定 Demo 模板已就绪；点击后才会发起一次调用。"
         : "请先新建或恢复项目。";
@@ -130,6 +232,7 @@
     byId("insight-result-status").textContent = stateLabels[result.response_status || result.preparation_status || result.call_state]
       || "研究洞察未完成";
     byId("insight-summary").textContent = result.summary_text || "暂无可展示的研究洞察摘要。";
+    renderExecutionSummary(byId("insight-execution-summary"), result);
     byId("insight-artifact-count").textContent = String(result.artifact_count || 0);
     byId("insight-evidence-count").textContent = String(result.evidence_count || 0);
     byId("insight-memory-update-count").textContent = String(result.memory_update_count || 0);
@@ -141,6 +244,29 @@
     renderSafeList("insight-errors", result.errors || [], (error) =>
       `${error.error_code}：${error.message}`
     );
+    renderDemoArtifacts(byId("insight-artifacts"), result.artifacts || []);
+    renderDemoEvidence(byId("insight-evidence"), result.evidence || []);
+  }
+
+  function renderExecutionSummary(container, result) {
+    const callState = result.call_state || "not_called";
+    const responseStatus = result.response_status || result.preparation_status || "—";
+    const checks = result.correlation_checks;
+    const checkText = checks && typeof checks === "object"
+      ? (Object.keys(checks).length ? Object.entries(checks).map(([key, value]) => `${key}：${value}`).join("；") : "未执行")
+      : "未提供";
+    const values = {
+      "call-state": callState,
+      "response-status": responseStatus,
+      "http-status": Number.isInteger(result.http_status) ? String(result.http_status) : "—",
+      correlation: checkText,
+      elapsed: Number.isFinite(result.elapsed_ms) ? `${result.elapsed_ms} ms` : "—",
+      trace: result.trace_persisted === true ? "已记录（仅服务端）" : "未生成",
+    };
+    Object.entries(values).forEach(([key, value]) => {
+      const node = container.querySelector(`[data-execution="${key}"]`);
+      if (node) node.textContent = value;
+    });
   }
 
   function artifactOutput(artifact) {
@@ -248,12 +374,29 @@
       ? `失败类别：${result.failure_category}${Number.isInteger(result.http_status) ? `（HTTP ${result.http_status}）` : ""}`
       : (Number.isInteger(result.http_status) ? `HTTP ${result.http_status}` : "");
     card.querySelector(".demo-result-summary").textContent = result.summary_text || "暂无可展示摘要。";
+    renderExecutionSummary(card.querySelector(".demo-execution-summary"), result);
     card.querySelector(".demo-artifact-count").textContent = String(result.artifact_count || 0);
     card.querySelector(".demo-evidence-count").textContent = String(result.evidence_count || 0);
     card.querySelector(".demo-memory-update-count").textContent = String(result.memory_update_count || 0);
     card.querySelector(".demo-pending-count").textContent = String(result.new_pending_count || 0);
     renderDemoArtifacts(card.querySelector(".demo-artifacts"), result.artifacts || []);
     renderDemoEvidence(card.querySelector(".demo-evidence"), result.evidence || []);
+    const audit = card.querySelector(".demo-citation-audit");
+    const citationArtifact = (result.artifacts || []).find((artifact) => artifact.artifact_type === "citation_audit");
+    audit.classList.remove("verified");
+    if (agentKey !== "ag04") {
+      audit.textContent = "本 Agent 不负责引用审计。";
+    } else if (!citationArtifact) {
+      audit.textContent = "未返回引用核验产物；不得视为已核验。";
+    } else {
+      const structured = citationArtifact.structured_data || {};
+      const status = structured.verification_status || structured.status || structured.citation_status;
+      const verified = ["verified", "verified_metadata", "passed"].includes(status);
+      audit.textContent = verified
+        ? "仅元数据状态已明确标记为已核验；仍需人工逐项复核引用与原文支持关系。"
+        : "引用审计已返回，但状态未达到明确已核验；请人工逐项核对。";
+      if (verified) audit.classList.add("verified");
+    }
     const renderWithin = (selector, items, formatter) => {
       const list = card.querySelector(selector);
       list.replaceChildren();
@@ -376,59 +519,51 @@
     }
   }
 
+  byId("cancel-active-request").addEventListener("click", () => {
+    if (state.activeRequest) state.activeRequest.controller.abort();
+  });
+
   byId("run-ag01").addEventListener("click", async () => {
     if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
     const userQuery = byId("research-insight-query").value.trim();
     if (!userQuery) { showMessage("请先填写研究洞察问题。", true); return; }
-    const button = byId("run-ag01");
-    button.disabled = true;
     byId("ag01-call-state").textContent = "正在调用 AG01…";
-    try {
-      const result = await requestJson(
-        `/api/projects/${encodeURIComponent(state.project.project_id)}/research-insight`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            session_id: byId("session-id").value.trim(),
-            user_query: userQuery,
-            requested_language: "zh-CN",
-          }),
-        }
-      );
-      renderInsightResult(result);
-      await refreshProject(state.project.project_id);
-      await refreshPendingUpdates(state.project.project_id);
-      showMessage(result.response_status === "partial_success" ? "研究洞察部分完成。" : "研究洞察请求已处理。", result.call_state === "failed");
-    } catch (error) {
-      showMessage("研究洞察请求未完成，请检查项目资料后重试。", true);
-    } finally {
-      updateResearchInsightAvailability();
-    }
+    const result = await runAgentRequest(
+      "AG01",
+      `/api/projects/${encodeURIComponent(state.project.project_id)}/research-insight`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          session_id: byId("session-id").value.trim(),
+          user_query: userQuery,
+          requested_language: "zh-CN",
+        }),
+      }
+    );
+    if (!result) return;
+    renderInsightResult(result);
+    await refreshProject(state.project.project_id);
+    await refreshPendingUpdates(state.project.project_id);
+    showMessage(result.response_status === "partial_success" ? "研究洞察部分完成。" : "研究洞察请求已处理。", result.call_state === "failed");
   });
 
   Object.entries(demoAgents).forEach(([agentKey, agent]) => {
     byId(agent.buttonId).addEventListener("click", async () => {
       if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
-      const button = byId(agent.buttonId);
-      button.disabled = true;
       byId(agent.stateId).textContent = `正在调用 ${agent.title}…`;
-      try {
-        const result = await requestJson(
-          `/api/projects/${encodeURIComponent(state.project.project_id)}/demo-agents/${agentKey}`,
-          {
-            method: "POST",
-            body: JSON.stringify({ session_id: byId("session-id").value.trim(), requested_language: "zh-CN" }),
-          }
-        );
-        renderDemoResult(agentKey, result);
-        await refreshProject(state.project.project_id);
-        await refreshPendingUpdates(state.project.project_id);
-        showMessage(result.response_status === "partial_success" ? `${agent.title}部分完成。` : `${agent.title}请求已处理。`, result.call_state === "failed");
-      } catch (error) {
-        showMessage(`${agent.title}请求未完成，请检查固定 Demo 配置后再显式调用。`, true);
-      } finally {
-        updateDemoAgentAvailability();
-      }
+      const result = await runAgentRequest(
+        agent.title,
+        `/api/projects/${encodeURIComponent(state.project.project_id)}/demo-agents/${agentKey}`,
+        {
+          method: "POST",
+          body: JSON.stringify({ session_id: byId("session-id").value.trim(), requested_language: "zh-CN" }),
+        }
+      );
+      if (!result) return;
+      renderDemoResult(agentKey, result);
+      await refreshProject(state.project.project_id);
+      await refreshPendingUpdates(state.project.project_id);
+      showMessage(result.response_status === "partial_success" ? `${agent.title}部分完成。` : `${agent.title}请求已处理。`, result.call_state === "failed");
     });
   });
 })();

@@ -230,6 +230,10 @@ def test_missing_profile_blocks_before_client_or_trace(tmp_path: Path) -> None:
         payload = response.json()
         assert payload["call_state"] == "not_called"
         assert payload["preparation_status"] == "need_user_input"
+        assert payload["artifacts"] == []
+        assert payload["evidence"] == []
+        assert payload["elapsed_ms"] is None
+        assert payload["trace_persisted"] is False
         assert payload["errors"][0]["error_code"] == "E101_MISSING_REQUIRED_FIELD"
         assert offline_client.calls == 0
         with session_factory() as session:
@@ -274,6 +278,10 @@ def test_partial_success_persists_trace_and_pending_update_without_object_or_ver
         assert payload["failure_category"] is None
         assert payload["correlation_checks"] is None
         assert payload["response_status"] == "partial_success"
+        assert isinstance(payload["artifacts"], list)
+        assert isinstance(payload["evidence"], list)
+        assert isinstance(payload["elapsed_ms"], int) and payload["elapsed_ms"] >= 0
+        assert payload["trace_persisted"] is True
         assert payload["new_pending_count"] == 1
         assert payload["pending_update_count"] == 1
         assert payload["project_version"] == project["project_version"]
@@ -366,6 +374,8 @@ def test_fixed_ag02_template_stages_updates_without_formal_writes(tmp_path: Path
         assert payload["template_input"]
         assert payload["expected_outputs"]
         assert payload["artifacts"]
+        assert isinstance(payload["elapsed_ms"], int) and payload["elapsed_ms"] >= 0
+        assert payload["trace_persisted"] is True
         assert payload["new_pending_count"] == 1
         assert ag02_client.calls == 1
         with session_factory() as session:
@@ -472,6 +482,8 @@ def test_later_demo_agents_block_until_their_required_objects_are_confirmed(
         assert blocked.status_code == 200
         assert payload["call_state"] == "blocked"
         assert payload["response_status"] == "blocked"
+        assert payload["elapsed_ms"] is None
+        assert payload["trace_persisted"] is False
         assert payload["error_count"] == 1
         assert payload["errors"][0]["error_code"] == "E203_OBJECT_STATUS_NOT_ALLOWED"
         assert missing_collection in payload["missing_collections"]
@@ -541,6 +553,8 @@ def test_page_exposes_all_four_fixed_demo_agent_controls(tmp_path: Path) -> None
         page = response.text
         for control_id in ("run-ag01-demo", "run-ag02", "run-ag03", "run-ag04"):
             assert control_id in page
+        for expected in ("取消本次调用", "请求状态", "引用核验", "insight-artifacts", "insight-evidence"):
+            assert expected in page
         assert "待确认更新" in page
         assert "填充固定 Demo 项目资料" in page
     finally:

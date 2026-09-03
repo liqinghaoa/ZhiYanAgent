@@ -258,6 +258,18 @@ def build_linked_demo_agent_request(
     if spec.key == "ag02":
         if not (by_collection.get("research_questions") or by_collection.get("candidate_innovations")):
             raise DemoPrerequisiteError(spec.key, requirements[spec.key][1])
+        # The fixed AG02 web Demo is intentionally scoped to one experiment
+        # question. AG01 may produce several questions; sending all of them
+        # makes this multi-stage workflow exceed the platform gateway budget.
+        # Prefer the project's direct-comparison question when present, then
+        # fall back to a stable object-id order for other Demo projects.
+        research_questions = by_collection.get("research_questions", [])
+        if len(research_questions) > 1:
+            preferred = [item for item in research_questions if item.object_id == "RQ-01-03"]
+            by_collection["research_questions"] = preferred[:1] or sorted(
+                research_questions,
+                key=lambda item: item.object_id,
+            )[:1]
     else:
         missing = tuple(collection for collection in requirements[spec.key][1] if not by_collection.get(collection))
         if missing:

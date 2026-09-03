@@ -51,6 +51,8 @@ def test_index_returns_project_form_review_and_research_insight_entry(tmp_path: 
             'id="research-insight-query"',
             'id="insight-result-panel"',
             'id="pending-updates-panel"',
+            'id="cancel-active-request"',
+            'id="review-collection-counts"',
         ):
             assert expected in response.text
     finally:

@@ -298,6 +298,8 @@ def create_projects_router() -> APIRouter:
             "correlation_checks": execution.call_result.correlation_checks,
             "response_status": response.status.value if response is not None else None,
             "summary_text": response.summary_text if response is not None else None,
+            "artifacts": _display_artifacts(response),
+            "evidence": _display_evidence(response),
             "artifact_count": len(response.artifacts) if response is not None else 0,
             "evidence_count": len(response.evidence) if response is not None else 0,
             "memory_update_count": len(response.memory_updates) if response is not None else 0,
@@ -308,6 +310,8 @@ def create_projects_router() -> APIRouter:
             "new_pending_count": len(execution.staged_update_ids),
             "pending_update_count": len(repository.list_pending_updates(project_id)),
             "project_version": refreshed_context.project_version if refreshed_context is not None else project_context.project_version,
+            "elapsed_ms": _elapsed_ms(execution.trace_record.started_at, execution.trace_record.completed_at),
+            "trace_persisted": True,
             "ai_generated_notice": _AI_GENERATED_NOTICE,
         }
 
@@ -394,6 +398,8 @@ def create_projects_router() -> APIRouter:
                 "new_pending_count": 0,
                 "pending_update_count": len(repository.list_pending_updates(project_id)),
                 "project_version": project_context.project_version,
+                "elapsed_ms": None,
+                "trace_persisted": False,
                 "ai_generated_notice": _AI_GENERATED_NOTICE,
                 "missing_collections": list(error.missing_collections),
             }
@@ -432,7 +438,7 @@ def create_projects_router() -> APIRouter:
             "response_status": response.status.value if response is not None else None,
             "summary_text": response.summary_text if response is not None else None,
             "artifacts": _display_artifacts(response),
-            "evidence": _display_evidence(response) if spec.key == "ag01" else [],
+            "evidence": _display_evidence(response),
             "artifact_count": len(response.artifacts) if response is not None else 0,
             "evidence_count": len(response.evidence) if response is not None else 0,
             "memory_update_count": len(response.memory_updates) if response is not None else 0,
@@ -445,6 +451,8 @@ def create_projects_router() -> APIRouter:
             "project_version": (
                 refreshed_context.project_version if refreshed_context is not None else project_context.project_version
             ),
+            "elapsed_ms": _elapsed_ms(execution.trace_record.started_at, execution.trace_record.completed_at),
+            "trace_persisted": True,
             "ai_generated_notice": _AI_GENERATED_NOTICE,
         }
 
@@ -616,6 +624,8 @@ def _not_called_research_insight_payload(
         "call_state": "not_called",
         "response_status": None,
         "summary_text": None,
+        "artifacts": [],
+        "evidence": [],
         "artifact_count": 0,
         "evidence_count": 0,
         "memory_update_count": 0,
@@ -628,6 +638,8 @@ def _not_called_research_insight_payload(
         "new_pending_count": 0,
         "pending_update_count": len(pending_updates),
         "project_version": project_version,
+        "elapsed_ms": None,
+        "trace_persisted": False,
         "ai_generated_notice": _AI_GENERATED_NOTICE,
     }
 
@@ -668,6 +680,13 @@ def _missing_research_info_error(missing_fields: list[str]) -> ErrorItem:
 def _safe_errors(errors: list[ErrorItem] | tuple[ErrorItem, ...]) -> list[dict]:
     """Serialize only public ErrorItem fields for page display."""
     return [error.model_dump(mode="json") for error in errors]
+
+
+def _elapsed_ms(started_at: datetime, completed_at: datetime | None) -> int | None:
+    """Expose only a coarse duration; timestamps and trace identifiers stay server-side."""
+    if completed_at is None:
+        return None
+    return max(0, round((completed_at - started_at).total_seconds() * 1000))
 
 
 def _display_artifacts(response) -> list[dict]:

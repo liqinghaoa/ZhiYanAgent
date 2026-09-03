@@ -36,4 +36,12 @@ dt { color: #64748b; font-size: .88rem; } dd { margin: 4px 0 0; overflow-wrap: a
 .demo-artifacts { display: grid; gap: 10px; }
 .demo-artifact p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .demo-artifact-output { padding: 10px; overflow: auto; background: #fff; border-radius: 6px; white-space: pre-wrap; }
+.active-request { margin-top: 12px; padding: 12px; border: 1px solid #f59e0b; border-radius: 8px; background: #fffbeb; color: #78350f; }
+.active-request p { margin: 0 0 8px; line-height: 1.55; }
+.active-request .subtle { margin-bottom: 0; color: #78350f; }
+.active-request button { margin-top: 0; }
+.execution-summary { margin-bottom: 16px; }
+.execution-summary div { min-height: 64px; }
+.audit-status { margin: 8px 0 16px; padding: 10px 12px; border-left: 3px solid #d97706; border-radius: 6px; background: #fffbeb; color: #78350f; line-height: 1.55; }
+.audit-status.verified { border-left-color: #0f766e; background: #f0fdfa; color: #115e59; }
 @media (max-width: 760px) { .two-columns, .project-metadata, .demo-agent-grid { grid-template-columns: 1fr; } .page-shell { margin-top: 24px; } }
