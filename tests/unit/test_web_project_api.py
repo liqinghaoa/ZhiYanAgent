@@ -53,6 +53,19 @@ def test_index_returns_project_form_review_and_research_insight_entry(tmp_path: 
             'id="pending-updates-panel"',
             'id="cancel-active-request"',
             'id="review-collection-counts"',
+            'id="project-session-panel"',
+            'id="page-project-name"',
+            'class="project-nav"',
+            'class="workspace-layout"',
+            'id="task-composer"',
+            'id="agent-selector"',
+            'id="task-timeline"',
+            'id="memory-items"',
+            'id="context-selection"',
+            'id="run-selected-agent"',
+            'id="pending-review-visible"',
+            'id="pending-review-list"',
+            'id="confirm-selected-pending"',
         ):
             assert expected in response.text
     finally:
@@ -148,3 +161,55 @@ def test_web_routes_do_not_read_dotenv_or_embed_transport_details() -> None:
     route_source = inspect.getsource(projects_module) + inspect.getsource(web_module)
     for forbidden in ("httpx.Client", "requests", "Authorization", "api_secret", "flow_id", ".env"):
         assert forbidden not in route_source
+
+
+def test_visible_chat_routes_all_selected_agents_without_a_visible_golden_mode() -> None:
+    javascript = (PROJECT_ROOT / "app" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    html = (PROJECT_ROOT / "app" / "templates" / "index.html").read_text(encoding="utf-8")
+    stylesheet = (PROJECT_ROOT / "app" / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    visible_html = html.split('<section class="legacy-compat"', 1)[0]
+
+    assert 'ag01: /研究|文献|方法比较|研究空白|创新|证据|洞察' in javascript
+    assert 'ag02: /设计|制定|生成|规划|假设|实验方案|评价指标|统计计划' in javascript
+    assert 'ag03: /分析|验证|判断|解读|比较|对比|消融|统计检验' in javascript
+    assert 'ag04: /撰写|整理|生成|起草|改写|论文|提纲|章节' in javascript
+    assert "/agent-runs/${agentKey}" in javascript
+    assert "project_id: state.project?.project_id || null" in javascript
+    assert "task_id: chatState.taskId" in javascript
+    assert "appendVisibleAgentResult" in javascript
+    assert "display_result" in javascript
+    assert "entry.display_result" in javascript
+    assert "审阅 ${result.new_pending_count} 条待确认建议" in javascript
+    assert "confirmSelectedPendingUpdates" in javascript
+    assert "pending-updates/confirm-batch" in javascript
+    assert "/standalone-agent-runs/ag03" in javascript
+    assert "standalone_result_validation" in javascript
+    assert "独立结果验证已完成；本次未写入项目。" in javascript
+    assert 'id="standalone-ag03-panel"' in visible_html
+    assert "仅使用本次填写的数据" in visible_html
+    assert ".memory-drawer{height:100dvh;overflow-y:auto}" in stylesheet
+    assert "#pending-review-list{display:block;min-height:auto;overflow:visible" in stylesheet
+    assert "黄金" not in visible_html
+    assert "固定 Demo" not in visible_html
+
+
+def test_chat_shell_keeps_wait_stop_compact_titles_and_safe_result_presentation() -> None:
+    javascript = (PROJECT_ROOT / "app" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    html = (PROJECT_ROOT / "app" / "templates" / "index.html").read_text(encoding="utf-8")
+    stylesheet = (PROJECT_ROOT / "app" / "static" / "css" / "app.css").read_text(encoding="utf-8")
+
+    assert "agentWaitHints" in javascript
+    assert "已等待 ${minutes}:${seconds}" in javascript
+    assert "cancelActiveRequest" in javascript
+    assert 'event.key !== "Escape"' in javascript
+    assert '"停止本页等待"' in javascript
+    assert "compactChatTitle" in javascript
+    assert ".slice(0, 5)" in javascript
+    assert "hasPresentableValue" in javascript
+    assert "autocomplete=\"off\"" in html
+    assert 'id="new-project-modal"' in html
+    assert "openNewProjectModal" in javascript
+    assert 'window.location.assign(`/project/${encodeURIComponent(created.project_context.project_id)}`)' in javascript
+    visible_html = html.split('<section class="legacy-compat"', 1)[0]
+    assert "工作台" not in visible_html
+    assert ".conversation-label{flex:1 1 auto;min-width:0;overflow:hidden" in stylesheet

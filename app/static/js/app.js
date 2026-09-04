@@ -1,12 +1,36 @@
 (() => {
   const CLIENT_REQUEST_TIMEOUT_MS = 12 * 60 * 1000;
-  const state = { project: null, activeRequest: null };
+  const state = { project: null, activeRequest: null, tasks: [], selectedContext: new Set(), selectedPendingUpdates: new Set(), pendingSourceTaskId: null, thinkingRow: null, chatSending: false, pendingComposerDraft: "", lastRequestWasCancelled: false };
   const demoAgents = {
     ag01: { title: "AG01 研究洞察", buttonId: "run-ag01-demo", stateId: "ag01-demo-call-state" },
     ag02: { title: "AG02 实验设计", buttonId: "run-ag02", stateId: "ag02-call-state" },
     ag03: { title: "AG03 结果验证", buttonId: "run-ag03", stateId: "ag03-call-state" },
     ag04: { title: "AG04 学术产出", buttonId: "run-ag04", stateId: "ag04-call-state" },
   };
+  const specialistPatterns = {
+    ag01: /研究|文献|方法比较|研究空白|创新|证据|洞察|核验来源|research[_ ]?gap/i,
+    ag02: /设计|制定|生成|规划|假设|实验方案|评价指标|统计计划|实验矩阵|experiment/i,
+    ag03: /分析|验证|判断|解读|比较|对比|消融|统计检验|支持假设|实验结果|result/i,
+    ag04: /撰写|整理|生成|起草|改写|论文|提纲|章节|图表说明|引用核查|学术产出|结果与讨论|academic/i,
+  };
+  const explanationPattern = /什么意思|什么是|解释(?:一下)?|如何理解|为何|为什么|含义|区别是什么|怎么理解/i;
+  const agentWaitHints = {
+    AG01: "通常约 5-10 分钟，请耐心等待。",
+    AG02: "通常约 7-12 分钟，请耐心等待。",
+    AG03: "通常约 5-10 分钟，请耐心等待。",
+    AG04: "通常约 7-12 分钟，请耐心等待。",
+    "AG01 研究洞察": "通常约 5-10 分钟，请耐心等待。",
+    "AG02 实验设计": "通常约 7-12 分钟，请耐心等待。",
+    "AG03 结果验证": "通常约 5-10 分钟，请耐心等待。",
+    "AG04 学术产出": "通常约 7-12 分钟，请耐心等待。",
+    "Spark Ultra": "通常在 1 分钟内完成。",
+  };
+
+  function shouldRunSpecialist(agentKey, prompt) {
+    if (/重新运行|再次运行|重新生成|执行\s*AG0[1-4]|调用\s*AG0[1-4]/i.test(prompt)) return true;
+    if (explanationPattern.test(prompt)) return false;
+    return Boolean(specialistPatterns[agentKey]?.test(prompt));
+  }
   const byId = (id) => document.getElementById(id);
   const message = byId("result-message");
 
@@ -46,14 +70,14 @@
   function setActiveRequest(label) {
     if (state.activeRequest) return null;
     const controller = new AbortController();
-    const activeRequest = { controller, timeoutId: null, label, timedOut: false };
+    const activeRequest = { controller, timeoutId: null, label, timedOut: false, cancelledByUser: false };
     activeRequest.timeoutId = window.setTimeout(() => {
       activeRequest.timedOut = true;
       controller.abort();
     }, CLIENT_REQUEST_TIMEOUT_MS);
     state.activeRequest = activeRequest;
     byId("active-request").classList.remove("hidden");
-    byId("active-request-status").textContent = `${label}正在处理，页面将在 12 分钟后停止等待。`;
+    byId("active-request-status").textContent = `${label}正在处理，${agentWaitHints[label] || "请耐心等待。"} 页面最多等待 12 分钟。`;
     byId("cancel-active-request").disabled = false;
     updateResearchInsightAvailability();
     updateDemoAgentAvailability();
@@ -68,6 +92,24 @@
     byId("cancel-active-request").disabled = true;
     updateResearchInsightAvailability();
     updateDemoAgentAvailability();
+  }
+
+  function restoreComposerDraft() {
+    const draft = state.pendingComposerDraft;
+    if (!draft) return;
+    const input = byId("chat-input");
+    input.value = draft;
+    input.dispatchEvent(new Event("input"));
+    input.focus();
+  }
+
+  function cancelActiveRequest() {
+    const active = state.activeRequest;
+    if (!active) return;
+    active.cancelledByUser = true;
+    restoreComposerDraft();
+    showMessage("已停止本页等待，原输入已恢复，可修改后重新发送。平台已接收的任务可能仍在后台继续运行。", false);
+    active.controller.abort();
   }
 
   function requestErrorMessage(error, fallback) {
@@ -93,22 +135,27 @@
       showMessage("已有调用正在处理，请等待完成或取消当前调用。", true);
       return null;
     }
+    state.lastRequestWasCancelled = false;
+    if (typeof startThinking === "function") startThinking(label);
     try {
-      return await requestJson(url, { ...options, signal });
+      const response = await requestJson(url, { ...options, signal });
+      state.pendingComposerDraft = "";
+      return response;
     } catch (error) {
       if (error?.name === "AbortError") {
-        showMessage(
-          state.activeRequest?.timedOut
-            ? "页面等待已超过 12 分钟；请刷新回顾后确认服务端状态。"
-            : "本次页面等待已取消；请刷新回顾后确认服务端状态。",
-          true
-        );
+        const timedOut = state.activeRequest?.timedOut;
+        const cancelledByUser = state.activeRequest?.cancelledByUser;
+        state.lastRequestWasCancelled = Boolean(cancelledByUser);
+        if (timedOut) showMessage("页面等待已超过 12 分钟；请刷新回顾后确认服务端状态。", true);
+        else if (!cancelledByUser) showMessage("本次页面等待已取消；请刷新回顾后确认服务端状态。", true);
       } else {
         showMessage(requestErrorMessage(error, `${label}请求未完成，请稍后重试。`), true);
       }
       return null;
     } finally {
+      if (typeof stopThinking === "function") stopThinking();
       clearActiveRequest();
+      if (state.chatSending) { state.chatSending = false; setSendLoading(false); }
     }
   }
 
@@ -119,11 +166,18 @@
     byId("display-project-version").textContent = String(project.project_version);
     byId("display-project-stage").textContent = project.project_stage;
     byId("display-project-status").textContent = project.project_status;
+    byId("page-project-name").textContent = project.project_name || "项目详情";
+    byId("page-project-subtitle").textContent = `${project.owner_display_name || "当前用户"}｜版本 ${project.project_version}｜${project.project_status || "active"}`;
     byId("research-topic").value = project.research_topic || "";
     byId("research-background").value = project.research_background || "";
     byId("research-objective").value = project.research_objective || "";
     byId("research-constraints").value = (project.research_constraints || []).join("\n");
+    byId("project-profile-topic").value = project.research_topic || "";
+    byId("project-profile-background").value = project.research_background || "";
+    byId("project-profile-objective").value = project.research_objective || "";
+    byId("project-profile-constraints").value = (project.research_constraints || []).join("\n");
     byId("project-id").value = project.project_id;
+    renderMemoryContext(project, null);
     updateResearchInsightAvailability();
     updateDemoAgentAvailability();
   }
@@ -143,6 +197,162 @@
     };
     byId("review-collection-counts").textContent = formatCounts(review.object_counts_by_collection);
     byId("review-confirmation-counts").textContent = formatCounts(review.object_counts_by_confirmation_status);
+    renderMemoryContext(state.project, review);
+  }
+
+  function renderMemoryContext(project, review) {
+    const container = byId("memory-items");
+    if (!container || !project) return;
+    const entries = [
+      { id: "project-profile", label: "项目基础资料", detail: project.research_topic ? `研究主题：${project.research_topic}` : "尚未填写研究主题" },
+      { id: "project-background", label: "研究背景", detail: project.research_background ? "已填写，可作为本次任务背景" : "尚未填写研究背景" },
+      { id: "project-constraints", label: "研究约束", detail: project.research_constraints?.length ? `${project.research_constraints.length} 项约束` : "暂无约束" },
+    ];
+    if (review?.object_counts_by_collection) {
+      Object.entries(review.object_counts_by_collection).forEach(([collection, count]) => {
+        entries.push({ id: `collection:${collection}`, label: `已确认 ${collection}`, detail: `${count} 个正式对象，可在任务中引用` });
+      });
+    }
+    if (review?.pending_update_count) entries.push({ id: "pending-updates", label: "待确认建议", detail: `${review.pending_update_count} 条，仅供审阅，不会自动作为正式知识` });
+    container.replaceChildren();
+    entries.forEach((entry) => {
+      const label = document.createElement("label");
+      label.className = "memory-item";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = entry.id;
+      checkbox.checked = state.selectedContext.has(entry.id);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) state.selectedContext.add(entry.id);
+        else state.selectedContext.delete(entry.id);
+        renderContextSelection();
+      });
+      const copy = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = entry.label;
+      const detail = document.createElement("small");
+      detail.textContent = entry.detail;
+      copy.append(title, detail);
+      label.append(checkbox, copy);
+      container.append(label);
+    });
+    renderContextSelection();
+  }
+
+  function renderContextSelection() {
+    const count = state.selectedContext.size;
+    byId("selected-context-count").textContent = `${count} 项`;
+    const container = byId("context-selection");
+    container.replaceChildren();
+    if (!count) {
+      const empty = document.createElement("p");
+      empty.className = "empty-state";
+      empty.textContent = "尚未选择资料；运行时仍会遵循 Agent 的最低输入要求。";
+      container.append(empty);
+      return;
+    }
+    [...state.selectedContext].forEach((value) => {
+      const chip = document.createElement("span");
+      chip.className = "context-chip";
+      chip.textContent = value.replace(/^collection:/, "已确认 ");
+      container.append(chip);
+    });
+  }
+
+  function renderMemoryItems(items) {
+    const container = byId("memory-items");
+    container.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("p"); empty.className = "empty-state"; empty.textContent = "当前没有可选择的正式资料。"; container.append(empty); renderContextSelection(); return;
+    }
+    items.forEach((entry) => {
+      const label = document.createElement("label"); label.className = "memory-item";
+      const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.value = entry.ref; checkbox.checked = state.selectedContext.has(entry.ref);
+      checkbox.addEventListener("change", () => { if (checkbox.checked) state.selectedContext.add(entry.ref); else state.selectedContext.delete(entry.ref); renderContextSelection(); });
+      const copy = document.createElement("span"); const title = document.createElement("strong"); title.textContent = entry.label; const detail = document.createElement("small"); detail.textContent = entry.detail || entry.status || "";
+      copy.append(title, detail); label.append(checkbox, copy); container.append(label);
+    });
+    renderContextSelection();
+  }
+
+  async function refreshWorkspaceData(projectId) {
+    try {
+      const [memory, tasks] = await Promise.all([
+        requestJson(`/api/projects/${encodeURIComponent(projectId)}/memory-items`),
+        requestJson(`/api/projects/${encodeURIComponent(projectId)}/tasks`),
+      ]);
+      renderMemoryItems(memory.items || []);
+      state.tasks = (tasks.tasks || []).map((task) => ({ id: task.task_id, agentKey: task.agent_key, title: task.result?.agent_title || task.agent_key.toUpperCase(), status: task.status, prompt: task.task_prompt, context: task.context_refs || [], summary: task.result_summary || "暂无摘要。" }));
+      const selectedTask = chatState?.taskId ? state.tasks.find((task) => task.id === chatState.taskId) : null;
+      if (selectedTask) { chatState.agentKey = selectedTask.agentKey; byId("chat-title").textContent = localStorage.getItem("zhiyan-chat-task-title:" + selectedTask.id) || selectedTask.title; }
+      renderTaskList();
+      renderTaskTimeline();
+      if (typeof renderExistingTaskMessages === "function") renderExistingTaskMessages();
+    } catch (_error) {
+      // Dev mode may not have a current user; local fallback remains visible.
+    }
+  }
+
+  async function createWorkspaceTask(agentKey, prompt, sourceTaskId = null) {
+    if (!state.project) return null;
+    try {
+      const body = { agent_key: agentKey, task_prompt: prompt || "固定模板任务", context_refs: [...state.selectedContext] };
+      if (sourceTaskId) body.source_task_id = sourceTaskId;
+      const response = await requestJson(`/api/projects/${encodeURIComponent(state.project.project_id)}/tasks`, { method: "POST", body: JSON.stringify(body) });
+      return response.task || null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  async function saveWorkspaceTaskResult(task, result) {
+    if (!task || !state.project) return;
+    try {
+      await requestJson(`/api/projects/${encodeURIComponent(state.project.project_id)}/tasks/${encodeURIComponent(task.task_id)}/result`, { method: "PATCH", body: JSON.stringify({ result }) });
+    } catch (_error) {
+      // The Agent result remains visible even if task persistence is temporarily unavailable.
+    }
+  }
+
+  function recordTask(agentKey, result, prompt) {
+    const labels = { ag01: "AG01 · 研究洞察", ag02: "AG02 · 实验设计", ag03: "AG03 · 结果验证", ag04: "AG04 · 学术产出" };
+    const task = { id: `${agentKey}-${Date.now()}`, agentKey, title: result.agent_title || labels[agentKey], status: result.response_status || result.call_state || "not_called", prompt: prompt || "固定模板任务", context: [...state.selectedContext], summary: result.summary_text || "暂无摘要。" };
+    state.tasks.unshift(task);
+    renderTaskList();
+    renderTaskTimeline();
+  }
+
+  function renderTaskTimeline() {
+    const timeline = byId("task-timeline");
+    timeline.replaceChildren();
+    if (!state.tasks.length) { const empty = document.createElement("div"); empty.className = "timeline-empty"; empty.textContent = "运行 Agent 后，结果会按任务卡显示在这里。"; timeline.append(empty); return; }
+    state.tasks.forEach((task) => {
+      const card = document.createElement("article"); card.className = "task-card"; card.dataset.taskId = task.id;
+      const title = document.createElement("h3"); title.textContent = task.title;
+      const meta = document.createElement("p"); meta.className = "task-card-meta"; meta.textContent = `状态：${task.status}｜上下文：${task.context.length} 项`;
+      const text = document.createElement("p"); text.className = "summary-text"; text.textContent = task.summary;
+      const actions = document.createElement("div"); actions.className = "task-card-actions";
+      ["ag01", "ag02", "ag03", "ag04"].forEach((target) => { if (target === task.agentKey) return; const button = document.createElement("button"); button.type = "button"; button.className = "secondary-button task-transfer"; button.textContent = `交给 ${target.toUpperCase()}`; button.addEventListener("click", () => transferTask(task, target)); actions.append(button); });
+      card.append(title, meta, text, actions); timeline.append(card);
+    });
+  }
+
+  function renderTaskList() {
+    const list = byId("task-list"); list.replaceChildren();
+    if (!state.tasks.length) { const empty = document.createElement("p"); empty.className = "empty-state"; empty.textContent = "还没有任务。选择一个 Agent 开始。"; list.append(empty); return; }
+    state.tasks.slice(0, 12).forEach((task) => { const item = document.createElement("button"); item.type = "button"; item.className = "task-list-item"; item.textContent = `${task.title} · ${task.status}`; item.addEventListener("click", () => byId("task-timeline").querySelector(`[data-task-id="${task.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" })); list.append(item); });
+  }
+
+  function transferTask(task, target) {
+    byId("agent-selector").value = target;
+    state.pendingSourceTaskId = task.id.startsWith("TSK-") ? task.id : null;
+    byId("task-prompt").value = `基于“${task.title}”的结果继续完成下一项工作。\n\n原任务摘要：${task.summary}`;
+    state.selectedContext = new Set(task.context);
+    document.querySelectorAll("#memory-items input[type=checkbox]").forEach((input) => { input.checked = state.selectedContext.has(input.value); });
+    renderContextSelection();
+    byId("task-composer").scrollIntoView({ behavior: "smooth", block: "center" });
+    byId("task-prompt").focus();
+    showMessage(`已准备将结果交给 ${target.toUpperCase()}；请检查上下文后提交。`);
   }
 
   function updateResearchInsightAvailability() {
@@ -201,13 +411,14 @@
       const item = document.createElement("li");
       item.textContent = "暂无";
       list.append(item);
+      renderVisiblePendingUpdates(pendingUpdates);
       return;
     }
     pendingUpdates.forEach((update) => {
       const item = document.createElement("li");
       item.className = "pending-update-item";
       const details = document.createElement("p");
-      details.textContent = `${update.update_id}｜${update.target_collection}｜${update.source_agent}｜${update.created_at}｜${update.reason}`;
+      details.textContent = `${update.display_label || update.target_collection}｜${update.target_object_id}｜${update.display_summary || update.reason}｜来源：${update.source_agent}`;
       item.append(details);
       const actions = byId("pending-update-actions-template").content.cloneNode(true);
       const confirmButton = actions.querySelector(".pending-confirm");
@@ -217,6 +428,100 @@
       item.append(actions);
       list.append(item);
     });
+    renderVisiblePendingUpdates(pendingUpdates);
+  }
+
+  function renderVisiblePendingUpdates(pendingUpdates) {
+    const list = byId("pending-review-list");
+    if (!list) return;
+    const availableIds = new Set(pendingUpdates.map((update) => update.update_id));
+    state.selectedPendingUpdates = new Set(
+      [...state.selectedPendingUpdates].filter((updateId) => availableIds.has(updateId))
+    );
+    list.replaceChildren();
+    if (!pendingUpdates.length) {
+      const empty = document.createElement("p");
+      empty.className = "empty-state";
+      empty.textContent = "当前没有待确认建议。";
+      list.append(empty);
+      updatePendingSelectionControls();
+      return;
+    }
+    pendingUpdates.forEach((update) => {
+      const row = document.createElement("div");
+      row.className = "pending-review-row";
+      const header = document.createElement("div");
+      header.className = "pending-review-header";
+      const identity = document.createElement("div");
+      identity.className = "pending-review-identity";
+      const kind = document.createElement("span");
+      kind.className = "pending-review-kind";
+      kind.textContent = update.display_label || "待确认建议";
+      const objectId = document.createElement("code");
+      objectId.textContent = update.target_object_id;
+      identity.append(kind, objectId);
+      const selection = document.createElement("label");
+      selection.className = "pending-review-select";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = state.selectedPendingUpdates.has(update.update_id);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) state.selectedPendingUpdates.add(update.update_id);
+        else state.selectedPendingUpdates.delete(update.update_id);
+        updatePendingSelectionControls();
+      });
+      const selectionText = document.createElement("span");
+      selectionText.textContent = "纳入本次确认";
+      selection.append(checkbox, selectionText);
+      const detail = document.createElement("p");
+      detail.textContent = update.display_summary || update.reason;
+      const actions = document.createElement("div");
+      actions.className = "pending-review-actions";
+      const source = document.createElement("span");
+      source.className = "pending-review-source";
+      const sourceKey = String(update.source_agent || "").match(/^AG0[1-4]/)?.[0].toLowerCase();
+      source.textContent = `来源：${agentLabels[sourceKey] || "专业 Agent"}`;
+      const reject = document.createElement("button");
+      reject.type = "button";
+      reject.className = "secondary-button";
+      reject.textContent = "拒绝";
+      reject.addEventListener("click", () => handlePendingDecision(update, "reject", row));
+      actions.append(source, reject);
+      header.append(identity, selection);
+      row.append(header, detail, actions);
+      list.append(row);
+    });
+    updatePendingSelectionControls();
+  }
+
+  function updatePendingSelectionControls() {
+    const count = byId("pending-selection-count");
+    const button = byId("confirm-selected-pending");
+    const selected = state.selectedPendingUpdates.size;
+    count.textContent = selected ? `已选择 ${selected} 条` : "未选择";
+    button.disabled = !selected;
+    button.textContent = selected ? `确认选中 ${selected} 条建议` : "确认选中建议";
+  }
+
+  async function confirmSelectedPendingUpdates() {
+    if (!state.project || !state.selectedPendingUpdates.size) return;
+    const updateIds = [...state.selectedPendingUpdates];
+    if (!window.confirm(`确认将选中的 ${updateIds.length} 条建议写入正式项目知识？此操作会使项目版本递增一次。`)) return;
+    const button = byId("confirm-selected-pending");
+    button.disabled = true;
+    try {
+      const result = await requestJson(
+        `/api/projects/${encodeURIComponent(state.project.project_id)}/pending-updates/confirm-batch`,
+        { method: "POST", body: JSON.stringify({ update_ids: updateIds }) }
+      );
+      state.selectedPendingUpdates.clear();
+      await refreshProject(state.project.project_id);
+      await refreshPendingUpdates(state.project.project_id);
+      showMessage(`已确认写入 ${result.confirmed_count} 条建议，项目版本更新为 ${result.project_version}。`);
+    } catch (error) {
+      showMessage(error.message === "E201_PROJECT_VERSION_CONFLICT" ? "项目版本已变化，请刷新后重新选择。" : "批量确认未完成，请检查所选建议。", true);
+      updatePendingSelectionControls();
+    }
   }
 
   function renderInsightResult(result) {
@@ -279,6 +584,149 @@
       return JSON.stringify(artifact.structured_data, null, 2);
     }
     return "该产物未提供可展示正文。";
+  }
+
+  const presentationLabels = {
+    question: "研究问题", scope: "适用范围", motivation: "提出理由", title: "标题",
+    evidence_summary: "证据摘要", authors: "作者", year: "年份", venue_or_publisher: "来源",
+    doi: "DOI", url: "公开链接", verification_status: "核验状态", access_status: "访问状态",
+    method_name: "方法", method_family: "方法类别", core_method: "核心做法",
+    research_task: "研究任务", data_or_setting: "数据与设置", evaluation_setting: "评价设置",
+    reported_strengths: "报告优势", reported_limitations: "报告局限", finding: "比较发现",
+    confidence_status: "证据状态", status_text: "研究现状", scope_note: "证据边界",
+    limitation_text: "局限", limitation_type: "局限类型", gap_title: "研究空白", gap_statement: "空白说明",
+    gap_type: "空白类别", novelty_status: "创新性状态", verification_required: "需要后续核验",
+    proposed_idea: "候选创新", existing_gap: "对应空白", expected_contribution: "预期贡献",
+    feasibility: "可行性", risks: "风险", novelty_warning: "创新性提醒",
+    verification_requirements: "后续核验要求", review_outcome: "审查结论",
+    review_rationale: "审查依据", risk_assessment: "风险评估", evidence_boundary: "证据边界",
+    human_review_required: "需要人工复核", cannot_conclude: "当前不能确认",
+    hypothesis_id: "假设编号", statement: "研究假设", independent_variables: "自变量",
+    dependent_variables: "因变量", control_variables: "控制变量", expected_direction: "预期方向",
+    falsification_condition: "证伪条件", experiment_plan_id: "实验方案编号", experiments: "实验分组",
+    experiment_id: "实验编号", experiment_name: "实验名称", experiment_type: "实验类型",
+    retained_components: "保留组件", removed_components: "移除组件", changed_factor: "变化因素",
+    controlled_factors: "控制因素", hypothesis_ids: "关联假设", comparison_targets: "比较对象",
+    expected_interpretation: "预期解读", evaluation_metric_id: "评价指标编号", metric_name: "评价指标",
+    metric_definition: "指标定义", statistical_plan: "统计计划", statistical_method: "统计方法",
+    dataset: "数据集", dataset_name: "数据集", sample_size: "样本量", implementation_notes: "实施说明",
+  };
+  const presentationHiddenKeys = new Set([
+    "schema_version", "created_at", "created_by", "version", "object_status", "confirmation_status",
+    "content_nature", "source_id", "source_evidence_id", "source_evidence_ids", "evidence_ids",
+    "claim_ids", "research_question_ids", "source_gap_ids", "affected_question_ids", "supports_claim_ids",
+    "research_question_id", "innovation_id", "evidence_id", "claim_id", "gap_id", "review_id",
+    "method_key", "status_key", "limitation_key", "file_id", "page", "relation", "relevance_score",
+  ]);
+  const presentationPriorityKeys = [
+    "title", "question", "method_name", "status_text", "gap_title", "proposed_idea", "finding",
+    "limitation_text", "evidence_summary", "review_outcome", "core_method", "content",
+  ];
+
+  function readableArtifactContent(artifact) {
+    const container = document.createElement("div");
+    container.className = "readable-artifact-content";
+    let value = artifact.content;
+    if (typeof value === "string") {
+      try { value = JSON.parse(value); } catch (_error) { /* Plain text is already suitable for display. */ }
+    }
+    if (value === null || value === undefined) value = artifact.structured_data || {};
+    appendReadableValue(container, value, 0);
+    if (!container.childNodes.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "该产物未提供可展示正文。";
+      container.append(empty);
+    }
+    return container;
+  }
+
+  function appendReadableValue(container, value, depth) {
+    if (depth > 3) return;
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      const text = document.createElement("p");
+      text.textContent = formatReadableValue(value);
+      container.append(text);
+      return;
+    }
+    if (Array.isArray(value)) {
+      const list = document.createElement("div");
+      list.className = "readable-artifact-list";
+      value.slice(0, 12).forEach((item) => {
+        const row = document.createElement("article");
+        row.className = "readable-artifact-row";
+        appendReadableRecord(row, item, depth + 1);
+        list.append(row);
+      });
+      if (value.length > 12) {
+        const more = document.createElement("p");
+        more.className = "subtle";
+        more.textContent = `其余 ${value.length - 12} 项未在当前视图展开。`;
+        list.append(more);
+      }
+      container.append(list);
+      return;
+    }
+    if (value && typeof value === "object") appendReadableRecord(container, value, depth + 1);
+  }
+
+  function appendReadableRecord(container, record, depth) {
+    if (record === null || record === undefined) return;
+    if (typeof record !== "object" || Array.isArray(record)) {
+      appendReadableValue(container, record, depth + 1);
+      return;
+    }
+    const entries = Object.entries(record).filter(([key, value]) => !presentationHiddenKeys.has(key) && hasPresentableValue(value));
+    const ordered = [
+      ...presentationPriorityKeys.filter((key) => entries.some(([entryKey]) => entryKey === key)),
+      ...entries.map(([key]) => key).filter((key) => !presentationPriorityKeys.includes(key)),
+    ];
+    ordered.slice(0, 10).forEach((key) => {
+      const value = record[key];
+      if (!hasPresentableValue(value) || presentationHiddenKeys.has(key)) return;
+      const row = document.createElement("div");
+      row.className = "readable-artifact-field";
+      const label = document.createElement("strong");
+      label.textContent = presentationLabels[key] || humanizeKey(key);
+      if (key.includes("_to_")) {
+        const text = document.createElement("span");
+        text.textContent = `已建立 ${Array.isArray(value) ? value.length : Object.keys(value || {}).length} 条可追溯关联。`;
+        row.append(label, text);
+      } else if (Array.isArray(value) || (value && typeof value === "object")) {
+        row.classList.add("readable-artifact-section");
+        const nested = document.createElement("div");
+        appendReadableValue(nested, value, depth + 1);
+        row.append(label, nested);
+      } else {
+        const text = document.createElement("span");
+        text.textContent = formatReadableValue(value);
+        row.append(label, text);
+      }
+      container.append(row);
+    });
+  }
+
+  function hasPresentableValue(value) {
+    if (value === null || value === undefined) return false;
+    if (typeof value === "string") return Boolean(value.trim());
+    if (Array.isArray(value)) return value.some((entry) => hasPresentableValue(entry));
+    if (typeof value === "object") {
+      return Object.entries(value)
+        .filter(([key]) => !presentationHiddenKeys.has(key))
+        .some(([, entry]) => hasPresentableValue(entry));
+    }
+    return true;
+  }
+
+  function formatReadableValue(value) {
+    if (Array.isArray(value)) return value.filter((item) => hasPresentableValue(item)).slice(0, 6).map((item) => formatReadableValue(item)).join("；");
+    if (value && typeof value === "object") {
+      return Object.entries(value).filter(([key, item]) => !presentationHiddenKeys.has(key) && hasPresentableValue(item)).slice(0, 4).map(([key, item]) => `${presentationLabels[key] || humanizeKey(key)}：${formatReadableValue(item)}`).join("；");
+    }
+    return String(value);
+  }
+
+  function humanizeKey(key) {
+    return String(key).replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
   }
 
   function renderDemoArtifacts(container, artifacts) {
@@ -424,6 +872,7 @@
     ]);
     renderProject(project);
     renderReview(review);
+    await refreshWorkspaceData(projectId);
   }
 
   byId("resolve-project").addEventListener("click", async () => {
@@ -475,6 +924,77 @@
     }
   });
 
+  function resetProjectProfileForm() {
+    const form = byId("project-profile-visible-form");
+    form.reset();
+    ["project-profile-topic", "project-profile-background", "project-profile-objective", "project-profile-constraints"].forEach((id) => { byId(id).value = ""; });
+  }
+  function closeProjectProfile() { resetProjectProfileForm(); byId("project-profile-modal").classList.add("hidden"); }
+  function closeNewProjectModal() {
+    byId("new-project-form").reset();
+    byId("new-project-modal").classList.add("hidden");
+  }
+  function openNewProjectModal() {
+    closeNewProjectModal();
+    byId("new-project-modal").classList.remove("hidden");
+    byId("new-project-name").focus();
+  }
+  byId("project-info-trigger").addEventListener("click", () => {
+    if (!state.project) { showMessage("请先选择或新建项目。", true); return; }
+    resetProjectProfileForm();
+    byId("project-profile-modal").classList.remove("hidden");
+    byId("project-profile-topic").focus();
+  });
+  byId("project-profile-close").addEventListener("click", closeProjectProfile);
+  byId("project-profile-cancel").addEventListener("click", closeProjectProfile);
+  byId("project-profile-modal").addEventListener("click", (event) => { if (event.target.id === "project-profile-modal") closeProjectProfile(); });
+  byId("project-profile-visible-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.project) return;
+    const topic = byId("project-profile-topic").value.trim();
+    const background = byId("project-profile-background").value.trim();
+    if (!topic || !background) { showMessage("请至少填写研究主题和研究背景。", true); return; }
+    const payload = {
+      base_project_version: state.project.project_version,
+      research_topic: topic,
+      research_background: background,
+      research_objective: byId("project-profile-objective").value.trim() || null,
+      research_constraints: byId("project-profile-constraints").value.split("\n").map((value) => value.trim()).filter(Boolean),
+    };
+    const saveButton = byId("project-profile-save"); const originalSaveLabel = saveButton.textContent; saveButton.disabled = true; saveButton.textContent = "保存中…";
+    try {
+      const saved = await requestJson(`/api/projects/${encodeURIComponent(state.project.project_id)}/profile`, { method: "PATCH", body: JSON.stringify(payload) });
+      renderProject(saved.project_context);
+      await refreshProject(saved.project_context.project_id);
+      await refreshPendingUpdates(saved.project_context.project_id);
+      closeProjectProfile();
+      showMessage(saved.applied ? `已保存项目资料，版本更新为 ${saved.project_version}。` : "内容未变化，版本未递增。");
+    } catch (error) {
+      showMessage(error.message === "E201_PROJECT_VERSION_CONFLICT" ? "项目已被更新，请刷新后再保存。" : "项目资料保存失败，请稍后重试。", true);
+    } finally { saveButton.disabled = false; saveButton.textContent = originalSaveLabel; }
+  });
+  byId("new-project-close").addEventListener("click", closeNewProjectModal);
+  byId("new-project-cancel").addEventListener("click", closeNewProjectModal);
+  byId("new-project-modal").addEventListener("click", (event) => { if (event.target.id === "new-project-modal") closeNewProjectModal(); });
+  byId("new-project-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = byId("new-project-name").value.trim();
+    if (!name) { showMessage("请填写项目名称。", true); return; }
+    const createButton = byId("new-project-create");
+    createButton.disabled = true;
+    createButton.textContent = "创建中…";
+    try {
+      const created = await requestJson("/api/projects/", { method: "POST", body: JSON.stringify({ project_name: name }) });
+      closeNewProjectModal();
+      window.location.assign(`/project/${encodeURIComponent(created.project_context.project_id)}`);
+    } catch (_error) {
+      showMessage("项目创建失败，请稍后重试。", true);
+    } finally {
+      createButton.disabled = false;
+      createButton.textContent = "创建项目";
+    }
+  });
+
   byId("load-fixed-demo").addEventListener("click", () => {
     if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
     byId("research-topic").value = "脱敏腹部 MRI 骨骼肌分割固定 Demo";
@@ -519,14 +1039,14 @@
     }
   }
 
-  byId("cancel-active-request").addEventListener("click", () => {
-    if (state.activeRequest) state.activeRequest.controller.abort();
-  });
+  byId("cancel-active-request").addEventListener("click", cancelActiveRequest);
 
   byId("run-ag01").addEventListener("click", async () => {
     if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
     const userQuery = byId("research-insight-query").value.trim();
     if (!userQuery) { showMessage("请先填写研究洞察问题。", true); return; }
+    const workspaceTask = chatState.taskId ? { task_id: chatState.taskId } : await createWorkspaceTask("ag01", userQuery, state.pendingSourceTaskId);
+    state.pendingSourceTaskId = null;
     byId("ag01-call-state").textContent = "正在调用 AG01…";
     const result = await runAgentRequest(
       "AG01",
@@ -537,11 +1057,17 @@
           session_id: byId("session-id").value.trim(),
           user_query: userQuery,
           requested_language: "zh-CN",
+          context_refs: [...state.selectedContext],
         }),
       }
     );
     if (!result) return;
+    await saveWorkspaceTaskResult(workspaceTask, result);
     renderInsightResult(result);
+    const reply = result.summary_text || "研究洞察任务已处理。";
+    appendChatAssistant(reply, "AG01 · 研究洞察", result);
+    await persistChatMessage("assistant", reply, result).catch(() => null);
+    recordTask("ag01", result, userQuery);
     await refreshProject(state.project.project_id);
     await refreshPendingUpdates(state.project.project_id);
     showMessage(result.response_status === "partial_success" ? "研究洞察部分完成。" : "研究洞察请求已处理。", result.call_state === "failed");
@@ -551,19 +1077,583 @@
     byId(agent.buttonId).addEventListener("click", async () => {
       if (!state.project) { showMessage("请先新建或恢复项目。", true); return; }
       byId(agent.stateId).textContent = `正在调用 ${agent.title}…`;
+      const workspaceTask = chatState.taskId ? { task_id: chatState.taskId } : await createWorkspaceTask(agentKey, byId("task-prompt").value.trim() || "固定模板任务", state.pendingSourceTaskId);
+      state.pendingSourceTaskId = null;
       const result = await runAgentRequest(
         agent.title,
         `/api/projects/${encodeURIComponent(state.project.project_id)}/demo-agents/${agentKey}`,
         {
           method: "POST",
-          body: JSON.stringify({ session_id: byId("session-id").value.trim(), requested_language: "zh-CN" }),
+          body: JSON.stringify({ session_id: byId("session-id").value.trim(), requested_language: "zh-CN", context_refs: [...state.selectedContext] }),
         }
       );
       if (!result) return;
+      await saveWorkspaceTaskResult(workspaceTask, result);
       renderDemoResult(agentKey, result);
+      const reply = result.summary_text || (agent.title + "任务已处理。");
+      appendChatAssistant(reply, agent.title, result);
+      await persistChatMessage("assistant", reply, result).catch(() => null);
+      recordTask(agentKey, result, "固定模板任务");
       await refreshProject(state.project.project_id);
       await refreshPendingUpdates(state.project.project_id);
       showMessage(result.response_status === "partial_success" ? `${agent.title}部分完成。` : `${agent.title}请求已处理。`, result.call_state === "failed");
     });
   });
+
+  async function runProjectLinkedSpecialist(agentKey, prompt) {
+    const agent = demoAgents[agentKey];
+    if (!agent || !state.project) return;
+    byId(agent.stateId).textContent = `正在调用 ${agent.title}…`;
+    const result = await runAgentRequest(
+      agent.title,
+      `/api/projects/${encodeURIComponent(state.project.project_id)}/agent-runs/${agentKey}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          session_id: byId("session-id").value.trim(),
+          user_query: prompt,
+          requested_language: "zh-CN",
+          context_refs: [...state.selectedContext],
+        }),
+      }
+    );
+    if (!result) return;
+    const workspaceTask = chatState.taskId ? { task_id: chatState.taskId } : null;
+    await saveWorkspaceTaskResult(workspaceTask, result);
+    renderDemoResult(agentKey, result);
+    const reply = result.summary_text || `${agent.title}任务已处理。`;
+    appendChatAssistant(reply, agent.title, result);
+    await persistChatMessage("assistant", reply, result).catch(() => null);
+    recordTask(agentKey, result, prompt);
+    await refreshProject(state.project.project_id);
+    await refreshPendingUpdates(state.project.project_id);
+    showMessage(
+      result.response_status === "partial_success" ? `${agent.title}部分完成。` : `${agent.title}请求已处理。`,
+      result.call_state === "failed" || result.call_state === "blocked"
+    );
+  }
+
+  byId("run-selected-agent").addEventListener("click", () => {
+    if (!state.project) { showMessage("请先新建或恢复项目。", true); state.chatSending = false; setSendLoading(false); return; }
+    const agentKey = byId("agent-selector").value;
+    const prompt = byId("task-prompt").value.trim();
+    if (agentKey === "ag01") {
+      if (!prompt) { showMessage("请先填写本次任务说明。", true); state.chatSending = false; setSendLoading(false); return; }
+      byId("research-insight-query").value = prompt;
+      if (byId("run-ag01").disabled) { showMessage("请先补充研究主题和研究背景。", true); state.chatSending = false; setSendLoading(false); return; }
+      byId("run-ag01").click();
+      return;
+    }
+    if (!prompt) { showMessage("请先填写本次任务说明。", true); state.chatSending = false; setSendLoading(false); return; }
+    void runProjectLinkedSpecialist(agentKey, prompt);
+  });
+
+  byId("new-task-button").addEventListener("click", () => {
+    byId("task-prompt").value = "";
+    byId("task-composer").scrollIntoView({ behavior: "smooth", block: "center" });
+    byId("task-prompt").focus();
+  });
+  byId("scroll-to-memory").addEventListener("click", () => byId("memory-sidebar").scrollIntoView({ behavior: "smooth", block: "center" }));
+  byId("agent-selector").addEventListener("change", () => {
+    const hints = { ag01: "AG01 可根据本次任务说明进行研究洞察。", ag02: "AG02 根据本次任务说明和已确认研究对象生成实验设计。", ag03: "AG03 根据本次任务说明、已确认实验方案和结构化结果开展验证。", ag04: "AG04 根据本次任务说明、已确认洞察和验证结果生成学术材料。" };
+    byId("composer-help").textContent = hints[byId("agent-selector").value];
+  });
+
+  const projectPathMatch = window.location.pathname.match(/^\/project\/([^/]+)$/);
+  if (projectPathMatch) {
+    byId("project-session-panel").classList.add("hidden");
+    const projectId = decodeURIComponent(projectPathMatch[1]);
+    refreshProject(projectId).then(async () => { updateChatHeader(); await refreshPendingUpdates(projectId); await loadChatHistory(); }).catch(() => showMessage("项目加载失败或无权访问。", true));
+  }
+
+  const agentLabels = { ag01: "AG01 · 研究洞察", ag02: "AG02 · 实验设计", ag03: "AG03 · 结果验证", ag04: "AG04 · 学术产出" };
+  const initialSearch = new URLSearchParams(window.location.search);
+  const chatState = { agentKey: "ag01", projectId: projectPathMatch ? decodeURIComponent(projectPathMatch[1]) : null, taskId: initialSearch.get("task"), nonProjectId: projectPathMatch ? null : initialSearch.get("chat") };
+  const chatMessages = byId("chat-messages");
+  const chatInput = byId("chat-input");
+  let pendingAttachments = [];
+  async function readPendingAttachments() {
+    const files = [...(byId("attachment-input")?.files || [])];
+    return Promise.all(files.map(async (file) => ({ name: file.name, mime_type: file.type || "application/octet-stream", content: await file.text() })));
+  }
+  async function openProjectChat(projectId, task = null) {
+    chatState.projectId = projectId;
+    chatState.taskId = task?.task_id || null;
+    chatState.nonProjectId = null;
+    if (task) {
+      const key = "zhiyan-chat-task-title:" + task.task_id;
+      byId("chat-title").textContent = localStorage.getItem(key) || compactChatTitle(task.agent_key, task.task_prompt);
+      chatState.agentKey = task.agent_key;
+    }
+    history.pushState({}, "", "/project/" + encodeURIComponent(projectId) + (chatState.taskId ? "?task=" + encodeURIComponent(chatState.taskId) : ""));
+    chatMessages.replaceChildren();
+    try { await refreshProject(projectId); await refreshPendingUpdates(projectId); updateChatHeader(); await loadChatHistory(); } catch (_error) { showMessage("项目加载失败或无权访问。", true); }
+  }
+  window.addEventListener("popstate", () => { const match = window.location.pathname.match(/^\/project\/([^/]+)$/); if (match) openProjectChat(decodeURIComponent(match[1])); });
+  function setSendLoading(loading) {
+    const button = byId("send-message");
+    if (!button) return;
+    button.classList.toggle("loading", Boolean(loading));
+    button.setAttribute("aria-label", loading ? "停止本页等待" : "发送");
+    button.title = loading ? "停止本页等待" : "发送";
+    const icon = byId("send-icon");
+    if (icon) { icon.textContent = loading ? "■" : "↑"; icon.classList.remove("hidden"); }
+    byId("send-spinner")?.classList.add("hidden");
+  }
+
+  function compactChatTitle(agentKey, prompt) {
+    const firstPrompt = String(prompt || "").trim().replace(/\s+/g, " ").slice(0, 5);
+    return `${agentLabels[agentKey] || String(agentKey || "").toUpperCase()} · ${firstPrompt || "新任务"}`;
+  }
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+  }
+  function renderInlineMarkdown(value) {
+    return escapeHtml(value)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/__([^_]+)__/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/_([^_]+)_/g, "<em>$1</em>");
+  }
+  function renderMarkdown(value) {
+    const lines = String(value || "—").replace(/\r\n?/g, "\n").split("\n");
+    const blocks = [];
+    let paragraph = [];
+    let listType = null;
+    let listItems = [];
+    let codeLines = null;
+    const flushParagraph = () => { if (paragraph.length) { blocks.push(`<p>${paragraph.map(renderInlineMarkdown).join("<br>")}</p>`); paragraph = []; } };
+    const flushList = () => { if (listItems.length) { blocks.push(`<${listType}>${listItems.map((item) => `<li>${renderInlineMarkdown(item)}</li>`).join("")}</${listType}>`); listItems = []; listType = null; } };
+    const flushCode = () => { if (codeLines) { blocks.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`); codeLines = null; } };
+    lines.forEach((line) => {
+      if (/^\s*```/.test(line)) { if (codeLines) flushCode(); else { flushParagraph(); flushList(); codeLines = []; } return; }
+      if (codeLines) { codeLines.push(line); return; }
+      const heading = line.match(/^\s*(#{1,3})\s+(.+?)\s*#*\s*$/);
+      if (heading) { flushParagraph(); flushList(); const level = heading[1].length; blocks.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`); return; }
+      const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
+      const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+      if (unordered || ordered) { flushParagraph(); const type = unordered ? "ul" : "ol"; if (listType && listType !== type) flushList(); listType = type; listItems.push((unordered || ordered)[1]); return; }
+      if (!line.trim()) { flushParagraph(); flushList(); return; }
+      flushList(); paragraph.push(line);
+    });
+    flushParagraph(); flushList(); flushCode();
+    return blocks.join("") || "<p>—</p>";
+  }
+  function appendChatMessage(role, content, meta = "") {
+    byId("chat-welcome")?.remove();
+    const row = document.createElement("div"); row.className = "chat-message " + role;
+    if (role === "assistant") { const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = "智"; row.append(avatar); }
+    const bubble = document.createElement("div"); bubble.className = "message-bubble"; bubble.textContent = content || "—";
+    if (meta) { const small = document.createElement("div"); small.className = "message-meta"; small.textContent = meta; bubble.append(small); }
+    row.append(bubble); chatMessages.append(row); chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+  function appendChatAssistant(summary, title, result) {
+    byId("chat-welcome")?.remove();
+    const row = document.createElement("div"); row.className = "chat-message assistant";
+    const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = "智";
+    const bubble = document.createElement("div"); bubble.className = "message-bubble";
+    const content = document.createElement("div"); content.className = "typed-content"; bubble.append(content);
+    const meta = document.createElement("div"); meta.className = "message-meta"; meta.textContent = title + " · " + (result?.response_status || result?.call_state || "已处理"); bubble.append(meta);
+    appendVisibleAgentResult(bubble, result);
+    row.append(avatar, bubble); chatMessages.append(row);
+    const text = String(summary || "—"); let index = 0;
+    const step = () => { content.innerHTML = renderMarkdown(text.slice(0, index)); index += Math.max(1, Math.ceil(text.length / 120)); if (index <= text.length) window.setTimeout(step, 16); else content.innerHTML = renderMarkdown(text); chatMessages.scrollTop = chatMessages.scrollHeight; };
+    step();
+  }
+
+  function appendVisibleAgentResult(bubble, result) {
+    if (!result || (!result.call_state && !result.execution_mode)) return;
+    const panel = document.createElement("section");
+    panel.className = "chat-agent-result";
+    const facts = document.createElement("div");
+    facts.className = "chat-result-facts";
+    [
+      `状态 ${result.response_status || result.call_state || "—"}`,
+      result.execution_mode === "standalone_result_validation" ? (result.save_to_project ? "建议已暂存到项目" : "未写入项目") : "",
+      Number.isInteger(result.http_status) ? `HTTP ${result.http_status}` : "",
+      Number.isFinite(result.elapsed_ms) ? `耗时 ${Math.round(result.elapsed_ms / 1000)} 秒` : "",
+      Number.isInteger(result.new_pending_count) ? `待确认 ${result.new_pending_count}` : "",
+    ].filter(Boolean).forEach((value) => {
+      const item = document.createElement("span");
+      item.textContent = value;
+      facts.append(item);
+    });
+    panel.append(facts);
+
+    const appendGroup = (heading, items, renderItem) => {
+      if (!Array.isArray(items) || !items.length) return;
+      const group = document.createElement("div");
+      group.className = "chat-result-group";
+      const title = document.createElement("h4");
+      title.textContent = heading;
+      group.append(title);
+      items.forEach((entry) => group.append(renderItem(entry)));
+      panel.append(group);
+    };
+    appendGroup("主要产出", result.artifacts, (artifact) => {
+      const details = document.createElement("details");
+      const title = document.createElement("summary");
+      title.textContent = artifact.title || artifact.artifact_type || "未命名产物";
+      const summary = document.createElement("p");
+      summary.textContent = artifact.summary || "暂无摘要。";
+      details.append(title, summary, readableArtifactContent(artifact));
+      return details;
+    });
+    appendGroup("证据", result.evidence, (evidence) => {
+      const details = document.createElement("details");
+      const title = document.createElement("summary");
+      title.textContent = evidence.title || "未命名证据";
+      const citation = document.createElement("p");
+      citation.textContent = [
+        Array.isArray(evidence.authors) ? evidence.authors.join(", ") : "",
+        evidence.year || "",
+        evidence.doi ? `DOI: ${evidence.doi}` : "",
+        evidence.url || "",
+      ].filter(Boolean).join("｜");
+      const summary = document.createElement("p");
+      summary.textContent = evidence.evidence_summary || "未提供证据摘要。";
+      details.append(title, citation, summary);
+      return details;
+    });
+    appendGroup("警告", result.warnings, (warning) => {
+      const item = document.createElement("p");
+      item.className = "chat-result-message";
+      item.textContent = `${warning.warning_code}：${warning.message}`;
+      return item;
+    });
+    appendGroup("错误", result.errors, (error) => {
+      const item = document.createElement("p");
+      item.className = "chat-result-message error";
+      item.textContent = `${error.error_code}：${error.message}`;
+      return item;
+    });
+    if (result.new_pending_count > 0) {
+      const review = document.createElement("button");
+      review.type = "button";
+      review.className = "review-pending-button";
+      review.textContent = `审阅 ${result.new_pending_count} 条待确认建议`;
+      review.addEventListener("click", openMemoryDrawer);
+      panel.append(review);
+    }
+    bubble.append(panel);
+  }
+  const NONPROJECT_CHATS_KEY = "zhiyan-nonproject-chats";
+  function getNonProjectChats() { try { const value = JSON.parse(localStorage.getItem(NONPROJECT_CHATS_KEY) || "[]"); return Array.isArray(value) ? value : []; } catch (_error) { return []; } }
+  function saveNonProjectChats(chats) { localStorage.setItem(NONPROJECT_CHATS_KEY, JSON.stringify(chats)); }
+  function renderNonProjectChats() {
+    const holder = byId("nonproject-conversations"); holder.replaceChildren();
+    getNonProjectChats().forEach((chat) => {
+      const item = document.createElement("div"); item.className = "conversation-item" + (chat.id === chatState.nonProjectId ? " active" : "");
+      const label = document.createElement("span"); label.className = "conversation-label"; label.textContent = chat.title; item.append(label);
+      item.addEventListener("click", () => openNonProjectChat(chat));
+      const menu = document.createElement("button"); menu.type = "button"; menu.textContent = "⋯"; menu.className = "menu-trigger chat-menu-trigger";
+      menu.addEventListener("click", (event) => { event.stopPropagation(); openItemMenu(menu, [
+        { label: "重命名", action: () => { const next = window.prompt("请输入新的 Chat 名称", chat.title); if (next?.trim()) { chat.title = next.trim(); saveNonProjectChats(getNonProjectChats().map((entry) => entry.id === chat.id ? chat : entry)); if (chatState.nonProjectId === chat.id) byId("chat-title").textContent = chat.title; renderNonProjectChats(); } } },
+        { label: "删除 Chat", danger: true, action: () => { if (!window.confirm("确定删除这个 Chat 吗？")) return; saveNonProjectChats(getNonProjectChats().filter((entry) => entry.id !== chat.id)); if (chatState.nonProjectId === chat.id) startBlankChat(null); else renderNonProjectChats(); } },
+      ]); }); item.append(menu); holder.append(item);
+    });
+  }
+  function openNonProjectChat(chat) {
+    state.project = null; chatState.projectId = null; chatState.taskId = null; chatState.nonProjectId = chat.id; chatState.agentKey = chat.agentKey || "ag01";
+    history.pushState({}, "", "/?chat=" + encodeURIComponent(chat.id)); byId("chat-title").textContent = chat.title; updateChatHeader(); chatMessages.replaceChildren();
+    if (!(chat.messages || []).length) restoreWelcome();
+    else chat.messages.forEach((entry) => entry.role === "assistant" ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.displayResult || { response_status: "success" }) : appendChatMessage("user", entry.content));
+    renderNonProjectChats();
+  }
+  function createNonProjectChat(firstMessage) {
+    const chat = { id: "NPC-" + Date.now() + "-" + Math.random().toString(16).slice(2), title: firstMessage.slice(0, 28) || "新对话", agentKey: chatState.agentKey, messages: [] };
+    saveNonProjectChats([chat, ...getNonProjectChats()]); chatState.nonProjectId = chat.id; history.replaceState({}, "", "/?chat=" + encodeURIComponent(chat.id)); byId("chat-title").textContent = chat.title; renderNonProjectChats(); return chat;
+  }
+  async function persistChatMessage(role, content, displayResult = null) {
+    if (!chatState.projectId && chatState.nonProjectId) {
+      const chats = getNonProjectChats(); const chat = chats.find((entry) => entry.id === chatState.nonProjectId);
+      if (chat) { chat.messages = [...(chat.messages || []), { role, content, displayResult }].slice(-200); saveNonProjectChats(chats); }
+      return;
+    }
+    if (!chatState.projectId || !chatState.taskId) return;
+    const body = { role, content };
+    if (displayResult && role === "assistant") body.display_result = displayResult;
+    await requestJson(`/api/projects/${encodeURIComponent(chatState.projectId)}/tasks/${encodeURIComponent(chatState.taskId)}/messages`, { method: "POST", body: JSON.stringify(body) });
+  }
+  async function loadChatHistory() {
+    if (!chatState.projectId || !chatState.taskId) { restoreWelcome(); return; }
+    const body = await requestJson(`/api/projects/${encodeURIComponent(chatState.projectId)}/tasks/${encodeURIComponent(chatState.taskId)}/messages`);
+    chatMessages.replaceChildren();
+    if (!(body.messages || []).length) { restoreWelcome(); return; }
+    (body.messages || []).forEach((entry) => entry.role === "assistant"
+      ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" })
+      : appendChatMessage("user", entry.content));
+  }
+  function renderExistingTaskMessages() {
+    if (chatState.taskId) return;
+    if (!chatMessages || !state.tasks.length || chatMessages.querySelector(".chat-message")) return;
+    const visibleTasks = (chatState.taskId ? state.tasks.filter((task) => task.id === chatState.taskId) : state.tasks)
+      .filter((task) => task.status !== "draft" && task.summary && task.summary !== "暂无摘要。");
+    [...visibleTasks].reverse().forEach((task) => appendChatAssistant(task.summary, agentLabels[task.agentKey] || task.agentKey.toUpperCase(), { response_status: task.status }));
+  }
+  function updateChatHeader() {
+    byId("chat-agent").textContent = agentLabels[chatState.agentKey];
+    byId("agent-picker").textContent = agentLabels[chatState.agentKey] + " ▾";
+    byId("chat-project").textContent = state.project ? "项目：" + (state.project.project_name || state.project.project_id) : "非项目对话";
+    byId("project-info-trigger").classList.toggle("hidden", !state.project);
+    if (state.project && byId("chat-title").textContent === "新对话") byId("chat-title").textContent = agentLabels[chatState.agentKey];
+    updateStandaloneAg03Panel();
+  }
+  async function loadStandaloneAg03Projects() {
+    const select = byId("standalone-ag03-project");
+    if (!select || !byId("standalone-ag03-save-toggle").checked) return;
+    select.replaceChildren();
+    const placeholder = document.createElement("option"); placeholder.value = ""; placeholder.textContent = "选择保存目标项目"; select.append(placeholder);
+    try {
+      const body = await requestJson("/api/projects/");
+      (body.projects || []).forEach((project) => {
+        const option = document.createElement("option");
+        option.value = project.project_id;
+        option.textContent = project.project_name || "未命名项目";
+        select.append(option);
+      });
+      if (!(body.projects || []).length) placeholder.textContent = "当前没有可保存的项目";
+    } catch (_error) {
+      placeholder.textContent = "项目列表暂时不可用";
+    }
+  }
+  function updateStandaloneAg03Panel() {
+    const panel = byId("standalone-ag03-panel");
+    if (!panel || typeof chatState === "undefined") return;
+    const show = !state.project && chatState.agentKey === "ag03";
+    panel.classList.toggle("hidden", !show);
+  }
+  function standaloneAg03Body(prompt) {
+    const rawResults = byId("standalone-ag03-results").value.trim();
+    if (!rawResults) throw new Error("请填写至少一条结构化结果。");
+    let structuredResults;
+    try { structuredResults = JSON.parse(rawResults); } catch (_error) { throw new Error("结构化结果必须是有效 JSON 数组。"); }
+    if (!Array.isArray(structuredResults) || !structuredResults.length) throw new Error("结构化结果必须是非空 JSON 数组。");
+    const invalidRow = structuredResults.find((row) => !row || typeof row !== "object" || Array.isArray(row)
+      || !String(row.experiment_id || "").trim() || !String(row.metric_name || "").trim()
+      || !Number.isFinite(Number(row.value)));
+    if (invalidRow) throw new Error("每条结果必须包含 experiment_id、metric_name 和有限 value。");
+    const saveToProject = byId("standalone-ag03-save-toggle").checked;
+    const targetProjectId = byId("standalone-ag03-project").value;
+    if (saveToProject && !targetProjectId) throw new Error("请选择要暂存建议的目标项目。");
+    return {
+      session_id: "web-standalone-ag03-" + Date.now(),
+      user_query: prompt,
+      hypothesis: byId("standalone-ag03-hypothesis").value.trim() || null,
+      experiment_description: byId("standalone-ag03-description").value.trim() || null,
+      structured_results: structuredResults,
+      save_to_project: saveToProject,
+      target_project_id: saveToProject ? targetProjectId : null,
+      requested_language: "zh-CN",
+    };
+  }
+  function renderComposerContext() {
+    const holder = byId("composer-context-chips"); holder.replaceChildren();
+    [...state.selectedContext].forEach((ref) => { const chip = document.createElement("span"); chip.className = "context-chip"; chip.textContent = ref.replace(/^collection:/, "已确认 "); holder.append(chip); });
+  }
+  let activeItemMenu = null;
+  function openItemMenu(anchor, items) {
+    activeItemMenu?.remove();
+    const menu = document.createElement("div"); menu.className = "item-menu";
+    items.forEach((item) => { const button = document.createElement("button"); button.type = "button"; button.textContent = item.label; if (item.danger) button.classList.add("danger"); button.addEventListener("click", async () => { menu.remove(); activeItemMenu = null; try { await item.action(); } catch (_error) { showMessage("操作失败，请稍后重试。", true); } }); menu.append(button); });
+    document.body.append(menu); const rect = anchor.getBoundingClientRect(); menu.style.left = Math.max(8, rect.right - 150) + "px"; menu.style.top = rect.bottom + 4 + "px"; activeItemMenu = menu;
+    window.setTimeout(() => document.addEventListener("click", () => { menu.remove(); activeItemMenu = null; }, { once: true }), 0);
+  }
+  async function loadProjectSidebar() {
+    try {
+      const body = await requestJson("/api/projects/"); const holder = byId("project-conversations"); holder.replaceChildren();
+      (body.projects || []).forEach((project) => {
+        const group = document.createElement("div"); group.className = "conversation-group";
+        const title = document.createElement("div"); title.className = "conversation-group-title"; title.textContent = "▾ " + (project.project_name || "未命名项目"); group.append(title);
+        const link = document.createElement("button"); link.type = "button"; link.className = "conversation-item"; link.textContent = project.project_name || "打开项目"; link.addEventListener("click", () => openProjectChat(project.project_id)); group.append(link);
+        if (chatState.projectId === project.project_id) { title.classList.add("current-project"); link.classList.add("active"); }
+        holder.append(group);
+      });
+      if (!(body.projects || []).length) holder.innerHTML = '<p class="sidebar-empty">暂无项目</p>';
+    } catch (_error) { byId("project-conversations").innerHTML = '<p class="sidebar-empty">暂无项目</p>'; }
+  }
+  async function loadEditableProjectSidebar() {
+    try {
+      const body = await requestJson("/api/projects/"); const holder = byId("project-conversations"); holder.replaceChildren();
+      for (const project of (body.projects || [])) {
+        const group = document.createElement("div"); group.className = "conversation-group";
+        const title = document.createElement("div"); title.className = "conversation-group-title";
+        const titleLabel = document.createElement("span"); titleLabel.className = "project-title-label"; titleLabel.textContent = "▾ " + (project.project_name || "未命名项目"); title.append(titleLabel);
+        title.addEventListener("click", () => openProjectChat(project.project_id));
+        const rename = document.createElement("button"); rename.type = "button"; rename.className = "menu-trigger"; rename.textContent = "⋯"; rename.title = "项目操作";
+        rename.addEventListener("click", (event) => { event.stopPropagation(); openItemMenu(rename, [{ label: "重命名", action: async () => { const next = window.prompt("请输入新的项目名称", project.project_name || ""); if (next && next.trim() && next.trim() !== project.project_name) { await requestJson("/api/projects/" + encodeURIComponent(project.project_id) + "/name", { method: "PATCH", body: JSON.stringify({ project_name: next.trim() }) }); showMessage("项目名称已更新。"); loadEditableProjectSidebar(); } } }, { label: "删除项目", danger: true, action: async () => { if (window.confirm("删除项目后其中的任务和资料也会被删除，确定继续吗？")) { await requestJson("/api/projects/" + encodeURIComponent(project.project_id), { method: "DELETE" }); showMessage("项目已删除。"); if (chatState.projectId === project.project_id) window.location.assign("/"); else loadEditableProjectSidebar(); } } }]); });
+        const add = document.createElement("button"); add.type = "button"; add.className = "project-add-trigger"; add.textContent = "+"; add.title = "新建 Chat";
+        add.addEventListener("click", (event) => { event.stopPropagation(); startBlankChat(project.project_id); });
+        title.append(add, rename); group.append(title);
+        try {
+          const tasks = await requestJson("/api/projects/" + encodeURIComponent(project.project_id) + "/tasks");
+          (tasks.tasks || []).forEach((task) => {
+            const item = document.createElement("div"); item.className = "conversation-item" + (chatState.taskId === task.task_id ? " active" : ""); item.tabIndex = 0; const key = "zhiyan-chat-task-title:" + task.task_id; const label = localStorage.getItem(key) || compactChatTitle(task.agent_key, task.task_prompt); const labelNode = document.createElement("span"); labelNode.className = "conversation-label"; labelNode.textContent = label; item.append(labelNode); item.addEventListener("click", () => openProjectChat(project.project_id, task));
+            const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "⋯"; edit.className = "menu-trigger chat-menu-trigger"; edit.addEventListener("click", (event) => { event.stopPropagation(); openItemMenu(edit, [{ label: "重命名", action: () => { const next = window.prompt("请输入新的 Chat 名称", label); if (next && next.trim()) { const compactName = next.trim().slice(0, 12); localStorage.setItem(key, compactName); labelNode.textContent = compactName; byId("chat-title").textContent = compactName; } } }, { label: "删除 Chat", danger: true, action: async () => { if (!window.confirm("确定删除这个 Chat 吗？")) return; try { await requestJson("/api/projects/" + encodeURIComponent(project.project_id) + "/tasks/" + encodeURIComponent(task.task_id), { method: "DELETE" }); item.remove(); showMessage("Chat 已删除。"); } catch (_error) { showMessage("Chat 删除失败。", true); } } }]); }); item.append(edit); group.append(item);
+          });
+        } catch (_error) {}
+        holder.append(group);
+      }
+      if (!(body.projects || []).length) holder.innerHTML = '<p class="sidebar-empty">暂无项目</p>';
+    } catch (_error) {}
+  }
+  function openMemoryDrawer() { const drawer = byId("memory-sidebar"); drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false"); byId("drawer-backdrop").classList.remove("hidden"); }
+  function closeMemoryDrawer() { const drawer = byId("memory-sidebar"); drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); byId("drawer-backdrop").classList.add("hidden"); }
+  const welcomeTemplate = byId("chat-welcome")?.cloneNode(true);
+  function bindWelcomeCards() {
+    document.querySelectorAll("#chat-welcome [data-starter]").forEach((button) => button.addEventListener("click", () => chooseWelcomeAgent(button.dataset.agent || "ag01", button.dataset.starter)));
+  }
+  function restoreWelcome() {
+    chatMessages.replaceChildren(welcomeTemplate?.cloneNode(true));
+    bindWelcomeCards();
+  }
+  function startBlankChat(projectId = null) {
+    chatState.projectId = projectId;
+    chatState.taskId = null;
+    chatState.nonProjectId = null;
+    if (!projectId) state.project = null;
+    chatState.agentKey = "ag01";
+    history.pushState({}, "", projectId ? "/project/" + encodeURIComponent(projectId) : "/");
+    restoreWelcome();
+    updateChatHeader();
+    chatInput.value = "";
+    chatInput.focus();
+    if (projectId && (!state.project || state.project.project_id !== projectId)) refreshProject(projectId).then(() => refreshPendingUpdates(projectId)).catch(() => showMessage("项目加载失败或无权访问。", true));
+  }
+  async function chooseWelcomeAgent(agentKey, starter) {
+    chatState.agentKey = agentKey;
+    updateChatHeader();
+    chatInput.value = starter || "";
+    chatInput.dispatchEvent(new Event("input"));
+    chatInput.focus();
+  }
+  byId("memory-trigger").addEventListener("click", openMemoryDrawer); byId("memory-button").addEventListener("click", openMemoryDrawer); byId("memory-close").addEventListener("click", closeMemoryDrawer); byId("memory-cancel").addEventListener("click", closeMemoryDrawer); byId("drawer-backdrop").addEventListener("click", closeMemoryDrawer);
+  byId("memory-apply").addEventListener("click", () => { renderComposerContext(); closeMemoryDrawer(); showMessage(state.selectedContext.size ? ("已应用 " + state.selectedContext.size + " 项资料。") : "已清除本条消息的资料选择。"); });
+  byId("standalone-ag03-save-toggle").addEventListener("change", async () => {
+    const enabled = byId("standalone-ag03-save-toggle").checked;
+    const select = byId("standalone-ag03-project");
+    select.disabled = !enabled;
+    if (enabled) await loadStandaloneAg03Projects();
+    else { select.replaceChildren(); const option = document.createElement("option"); option.value = ""; option.textContent = "先勾选保存到项目"; select.append(option); }
+  });
+  byId("confirm-selected-pending").addEventListener("click", () => { void confirmSelectedPendingUpdates(); });
+  byId("sidebar-toggle").addEventListener("click", () => {
+    const sidebar = byId("app-sidebar");
+    const collapsed = sidebar.classList.toggle("collapsed");
+    const toggle = byId("sidebar-toggle");
+    toggle.setAttribute("aria-label", collapsed ? "展开侧栏" : "收起侧栏");
+    toggle.textContent = collapsed ? "☰" : "‹";
+  });
+  bindWelcomeCards();
+  byId("new-chat").addEventListener("click", () => startBlankChat(null));
+  byId("new-project-link").addEventListener("click", openNewProjectModal);
+  function startThinking(label) {
+    if (!chatMessages || state.thinkingRow) return;
+    const row = document.createElement("div"); row.className = "chat-message assistant thinking-row";
+    const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = "智";
+    const bubble = document.createElement("div"); bubble.className = "message-bubble thinking-bubble";
+    [0, 1, 2].forEach(() => { const dot = document.createElement("span"); bubble.append(dot); });
+    const detail = document.createElement("em"); bubble.append(detail);
+    const startedAt = Date.now();
+    const updateElapsed = () => {
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      const minutes = String(Math.floor(elapsed / 60)).padStart(2, "0");
+      const seconds = String(elapsed % 60).padStart(2, "0");
+      detail.textContent = `${label}正在处理中 · 已等待 ${minutes}:${seconds} · ${agentWaitHints[label] || "请耐心等待。"}`;
+    };
+    updateElapsed();
+    const intervalId = window.setInterval(updateElapsed, 1000);
+    row.append(avatar, bubble); chatMessages.append(row); chatMessages.scrollTop = chatMessages.scrollHeight;
+    state.thinkingRow = { row, intervalId };
+  }
+  function stopThinking() {
+    if (!state.thinkingRow) return;
+    window.clearInterval(state.thinkingRow.intervalId);
+    state.thinkingRow.row.remove();
+    state.thinkingRow = null;
+  }
+  byId("logout").addEventListener("click", () => byId("logout-modal").classList.remove("hidden"));
+  byId("logout-cancel").addEventListener("click", () => byId("logout-modal").classList.add("hidden"));
+  byId("logout-confirm").addEventListener("click", async () => { document.body.classList.add("signed-out"); await requestJson("/api/auth/logout", { method: "POST" }).catch(() => null); window.setTimeout(() => window.location.assign("/login"), 220); });
+  byId("attach-button").addEventListener("click", () => byId("attachment-input").click());
+  byId("attachment-input").addEventListener("change", () => {
+    const names = [...byId("attachment-input").files].map((file) => file.name);
+    pendingAttachments = [...byId("attachment-input").files];
+    byId("composer-context-chips").dataset.attachments = names.join("|");
+    const holder = byId("composer-context-chips");
+    holder.querySelectorAll(".attachment-chip").forEach((node) => node.remove());
+    names.forEach((name) => { const chip = document.createElement("span"); chip.className = "context-chip attachment-chip"; chip.textContent = "附件：" + name; holder.append(chip); });
+    showMessage(names.length ? ("已选择 " + names.length + " 个附件：" + names.join("、")) : "已取消附件选择。");
+  });
+  byId("scroll-to-memory").addEventListener("click", openMemoryDrawer);
+  chatInput.addEventListener("input", () => { chatInput.style.height = "auto"; chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + "px"; });
+  chatInput.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); byId("chat-composer").requestSubmit(); } });
+  byId("send-message").addEventListener("click", (event) => {
+    if (!state.activeRequest) return;
+    event.preventDefault();
+    cancelActiveRequest();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !state.activeRequest) return;
+    event.preventDefault();
+    cancelActiveRequest();
+  });
+  byId("chat-composer").addEventListener("submit", async (event) => {
+    event.preventDefault(); const prompt = chatInput.value.trim(); if (!prompt || state.chatSending) return;
+    let standaloneRequest = null;
+    if (!state.project && chatState.agentKey === "ag03") {
+      try { standaloneRequest = standaloneAg03Body(prompt); }
+      catch (error) { showMessage(error.message || "请检查 AG03 独立验证输入。", true); return; }
+    }
+    state.pendingComposerDraft = prompt;
+    state.chatSending = true; setSendLoading(true);
+    let attachments = [];
+    try { attachments = await readPendingAttachments(); } catch (_error) { showMessage("附件读取失败，请确认文件可读后重试。", true); state.chatSending = false; setSendLoading(false); return; }
+    const displayPrompt = attachments.length ? `${prompt}\n\n附件：${attachments.map((item) => item.name).join("、")}` : prompt;
+    if (!state.project && !chatState.nonProjectId) createNonProjectChat(prompt);
+    if (state.project && !chatState.taskId) {
+      const task = await createWorkspaceTask(chatState.agentKey, prompt);
+      if (!task?.task_id) { showMessage("Chat 创建失败，请稍后重试。", true); state.chatSending = false; setSendLoading(false); return; }
+      chatState.taskId = task.task_id;
+      history.replaceState({}, "", "/project/" + encodeURIComponent(state.project.project_id) + "?task=" + encodeURIComponent(task.task_id));
+      await loadEditableProjectSidebar();
+    }
+    appendChatMessage("user", displayPrompt); chatInput.value = ""; chatInput.style.height = "auto";
+    try { await persistChatMessage("user", displayPrompt); } catch (_error) { showMessage("消息保存失败，请稍后重试。", true); }
+    const attachmentContext = attachments.filter((item) => item.content).map((item) => `\n\n【附件：${item.name}】\n${item.content.slice(0, 120000)}`).join("");
+    byId("task-prompt").value = prompt + attachmentContext; byId("agent-selector").value = chatState.agentKey;
+    pendingAttachments = []; byId("attachment-input").value = ""; byId("composer-context-chips").querySelectorAll(".attachment-chip").forEach((node) => node.remove());
+    if (standaloneRequest) {
+      const body = await runAgentRequest("AG03 独立验证", "/api/projects/standalone-agent-runs/ag03", { method: "POST", body: JSON.stringify(standaloneRequest) });
+      if (body) {
+        const content = body.summary_text || "AG03 独立结果验证已处理。";
+        appendChatAssistant(content, "AG03 独立验证", body);
+        await persistChatMessage("assistant", content, body);
+        byId("standalone-ag03-results").value = "";
+        byId("standalone-ag03-hypothesis").value = "";
+        byId("standalone-ag03-description").value = "";
+        if (!body.save_to_project) showMessage("独立结果验证已完成；本次未写入项目。", false);
+      } else if (!state.lastRequestWasCancelled) {
+        const content = "AG03 独立结果验证未完成，请检查输入后重试。";
+        appendChatMessage("assistant", content, "AG03 独立验证");
+        await persistChatMessage("assistant", content).catch(() => null);
+      }
+      return;
+    }
+    const specialist = shouldRunSpecialist(chatState.agentKey, prompt);
+    if (!state.project || !specialist) {
+      const body = await runAgentRequest("Spark Ultra", "/api/chat/complete", { method: "POST", body: JSON.stringify({ message: prompt, agent_key: chatState.agentKey, project_id: state.project?.project_id || null, task_id: chatState.taskId, context_refs: [...state.selectedContext], attachments }) });
+      if (body) { const content = body.content || "已收到。"; appendChatAssistant(content, "Spark Ultra", { response_status: "success" }); await persistChatMessage("assistant", content); if (chatState.taskId) await saveWorkspaceTaskResult({ task_id: chatState.taskId }, { agent_title: "Spark Ultra", summary_text: content, response_status: "success" }); }
+      else if (!state.lastRequestWasCancelled) { const content = "消息处理失败，请稍后重试。"; appendChatMessage("assistant", content, "Spark Ultra"); await persistChatMessage("assistant", content).catch(() => null); }
+      return;
+    }
+    byId("run-selected-agent").click();
+  });
+  const savedTitle = localStorage.getItem("zhiyan-chat-title:" + (chatState.projectId || "default"));
+  if (savedTitle) byId("chat-title").textContent = savedTitle;
+  const pendingAgent = sessionStorage.getItem("zhiyan-pending-agent");
+  if (pendingAgent && agentLabels[pendingAgent]) { chatState.agentKey = pendingAgent; sessionStorage.removeItem("zhiyan-pending-agent"); }
+  loadEditableProjectSidebar(); renderNonProjectChats(); updateChatHeader(); renderComposerContext(); renderExistingTaskMessages();
+  if (chatState.nonProjectId) { const initialChat = getNonProjectChats().find((chat) => chat.id === chatState.nonProjectId); if (initialChat) openNonProjectChat(initialChat); else startBlankChat(null); }
 })();

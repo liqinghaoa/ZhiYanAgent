@@ -18,7 +18,8 @@ DEFAULT_NEW_PROJECT_OWNER = "未指定用户"
 
 
 def resolve_project_context(
-    user_input: Ag00UserInput, repository: ProjectMemoryRepository
+    user_input: Ag00UserInput, repository: ProjectMemoryRepository, *, owner_user_id: int | None = None,
+    owner_display_name: str | None = None,
 ) -> ResolvedProjectContext:
     """Resolve one project by explicit ID, session binding, or a new empty project in that order."""
     if user_input.project_id is not None:
@@ -38,7 +39,8 @@ def resolve_project_context(
 
     context = repository.create_project(
         project_name=DEFAULT_NEW_PROJECT_NAME,
-        owner_display_name=DEFAULT_NEW_PROJECT_OWNER,
+        owner_display_name=owner_display_name or DEFAULT_NEW_PROJECT_OWNER,
+        owner_user_id=owner_user_id,
         research_topic=None,
         research_background=None,
         research_objective=None,

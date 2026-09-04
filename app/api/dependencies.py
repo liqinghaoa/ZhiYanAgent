@@ -73,6 +73,10 @@ def create_ag01_client_lease_factory(settings: Settings) -> Ag01ClientLeaseFacto
                 api_secret=settings.xingchen_api_secret,
                 flow_id=settings.ag01_flow_id,
                 bot_id="AG01_ResearchInsight_DEV",
+                # AG01 routinely exceeds a single-response gateway budget. Keep
+                # normal research requests on the same SSE transport as its
+                # verified project Demo path.
+                use_streaming_workflow_api=True,
             ),
             http_client,
         )

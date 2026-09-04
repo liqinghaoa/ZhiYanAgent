@@ -11,8 +11,8 @@ from typing import Any, Sequence
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.ids import generate_project_id, generate_version_record_id
-from app.persistence.models import AgentTrace, PendingUpdate, Project, ProjectObject, SessionState, utc_now
+from app.core.ids import generate_project_id, generate_task_id, generate_version_record_id
+from app.persistence.models import AgentTask, AgentTrace, PendingUpdate, Project, ProjectObject, SessionState, utc_now
 from app.schemas.agent import AgentRequest, AgentResponse
 from app.schemas.common import ErrorItem, MemoryUpdate
 from app.schemas.enums import ProjectStage
@@ -34,12 +34,69 @@ DEFAULT_PRIVACY = {
 }
 
 
+def _bounded_display_list(
+    value: Any,
+    limit: int,
+    text_limit: int,
+    allowed_keys: set[str],
+) -> list[dict[str, Any]]:
+    """Copy a bounded, JSON-only display projection without retaining transport payloads."""
+    if not isinstance(value, list):
+        return []
+    copied: list[dict[str, Any]] = []
+    for item in value[:limit]:
+        if not isinstance(item, dict):
+            continue
+        projected: dict[str, Any] = {}
+        for key, field in item.items():
+            if not isinstance(key, str) or key not in allowed_keys:
+                continue
+            if isinstance(field, str):
+                projected[key] = field[:text_limit]
+            elif isinstance(field, (int, float, bool, type(None))):
+                projected[key] = field
+            elif isinstance(field, list) and all(isinstance(entry, str) for entry in field[:32]):
+                projected[key] = [entry[:text_limit] for entry in field[:32]]
+            elif isinstance(field, dict):
+                projected[key] = _bounded_display_dict(field, text_limit)
+        copied.append(projected)
+    return copied
+
+
+def _bounded_display_dict(value: dict[str, Any], text_limit: int, depth: int = 0) -> dict[str, Any]:
+    if depth >= 5:
+        return {}
+    projected: dict[str, Any] = {}
+    for key, field in list(value.items())[:80]:
+        if not isinstance(key, str):
+            continue
+        if isinstance(field, str):
+            projected[key] = field[:text_limit]
+        elif isinstance(field, (int, float, bool, type(None))):
+            projected[key] = field
+        elif isinstance(field, list):
+            projected[key] = [
+                _bounded_display_dict(entry, text_limit, depth + 1) if isinstance(entry, dict)
+                else entry[:text_limit] if isinstance(entry, str)
+                else entry
+                for entry in field[:40]
+                if isinstance(entry, (dict, str, int, float, bool, type(None)))
+            ]
+        elif isinstance(field, dict):
+            projected[key] = _bounded_display_dict(field, text_limit, depth + 1)
+    return projected
+
+
 class ProjectNotFoundError(LookupError):
     """Raised when a ProjectMemory operation requires an existing project."""
 
 
 class ProjectVersionConflictError(ValueError):
     """Raised when a MemoryUpdate was created against a different project version."""
+
+
+class InvalidContextSelectionError(ValueError):
+    """Raised when a browser-selected ProjectMemory reference is not usable."""
 
 
 class DuplicatePendingUpdateError(ValueError):
@@ -125,6 +182,23 @@ class FormalProjectObject:
 
 
 @dataclass(frozen=True)
+class WorkspaceTask:
+    """Safe task projection for the browser workspace."""
+
+    task_id: str
+    project_id: str
+    agent_key: str
+    task_prompt: str
+    context_refs: list[str]
+    source_task_id: str | None
+    status: str
+    result_summary: str | None
+    result: dict[str, Any] | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
 class ProjectReview:
     """Internal read-only project review derived solely from persisted records."""
 
@@ -172,11 +246,13 @@ class ProjectMemoryRepository:
         research_constraints: list[str] | None = None,
         privacy: dict[str, Any] | None = None,
         project_id: str | None = None,
+        owner_user_id: int | None = None,
     ) -> ResearchProjectContext:
         """Add a new project row and flush it without committing the Session."""
         normalized_stage = ProjectStage(project_stage).value
         project = Project(
             project_id=project_id or generate_project_id(),
+            owner_user_id=owner_user_id,
             project_version=1,
             project_name=project_name,
             owner_display_name=owner_display_name,
@@ -192,6 +268,13 @@ class ProjectMemoryRepository:
         self._session.add(project)
         self._session.flush()
         return self._to_context(project)
+
+    def list_project_summaries(self, owner_user_id: int) -> list[dict[str, str | int | None]]:
+        owner_filter = (
+            Project.owner_user_id.is_(None) if owner_user_id <= 0 else Project.owner_user_id == owner_user_id
+        )
+        projects = self._session.scalars(select(Project).where(owner_filter).order_by(Project.updated_at.desc())).all()
+        return [self.get_project_summary(project.project_id) for project in projects]
 
     def get_project_context(self, project_id: str) -> ResearchProjectContext | None:
         """Return the full section-15 context with no project-object reads in P2-2."""
@@ -213,22 +296,220 @@ class ProjectMemoryRepository:
             "updated_at": project.updated_at.isoformat(),
         }
 
-    def get_context_snapshot(self, project_id: str) -> ProjectContextSnapshot | None:
-        """Return the fixed empty-object snapshot without querying project_objects."""
+    def list_workspace_tasks(self, project_id: str, user_id: int, limit: int = 50) -> list[WorkspaceTask] | None:
+        """List persisted task cards for one owned project, newest first."""
+        owner_filter = Project.owner_user_id.is_(None) if user_id <= 0 else Project.owner_user_id == user_id
+        if self._session.scalar(select(Project.project_id).where(Project.project_id == project_id, owner_filter)) is None:
+            return None
+        statement = (
+            select(AgentTask)
+            .where(AgentTask.project_id == project_id, AgentTask.user_id == user_id)
+            .order_by(AgentTask.created_at.desc(), AgentTask.task_id.desc())
+            .limit(max(1, min(limit, 100)))
+        )
+        return [self._to_workspace_task(record) for record in self._session.scalars(statement)]
+
+    def create_workspace_task(
+        self, project_id: str, user_id: int, agent_key: str, task_prompt: str,
+        context_refs: list[str], source_task_id: str | None = None,
+    ) -> WorkspaceTask:
+        """Create a draft task card after ownership and context-reference checks."""
+        owner_filter = Project.owner_user_id.is_(None) if user_id <= 0 else Project.owner_user_id == user_id
+        project = self._session.scalar(select(Project).where(Project.project_id == project_id, owner_filter))
+        if project is None:
+            raise ProjectNotFoundError("Owned project was not found.")
+        allowed_agents = {"ag01", "ag02", "ag03", "ag04"}
+        if agent_key not in allowed_agents:
+            raise ValueError("Unsupported Agent key.")
+        if source_task_id is not None:
+            source = self._session.scalar(select(AgentTask).where(AgentTask.task_id == source_task_id, AgentTask.project_id == project_id, AgentTask.user_id == user_id))
+            if source is None:
+                raise ValueError("Source task was not found.")
+        record = AgentTask(
+            task_id=generate_task_id(), project_id=project_id, user_id=user_id,
+            agent_key=agent_key, task_prompt=task_prompt.strip(),
+            context_refs_json=list(dict.fromkeys(context_refs)), source_task_id=source_task_id,
+            status="draft", result_summary=None, result_json=None,
+        )
+        self._session.add(record)
+        self._session.flush()
+        return self._to_workspace_task(record)
+
+    def update_workspace_task_result(self, task_id: str, project_id: str, user_id: int, result: dict[str, Any]) -> WorkspaceTask | None:
+        """Store only a safe result projection on an existing task card."""
+        record = self._session.scalar(select(AgentTask).where(AgentTask.task_id == task_id, AgentTask.project_id == project_id, AgentTask.user_id == user_id))
+        if record is None:
+            return None
+        record.status = str(result.get("response_status") or result.get("call_state") or "not_called")
+        record.result_summary = str(result.get("summary_text") or "")[:20000] or None
+        existing_messages = (record.result_json or {}).get("chat_messages", [])
+        record.result_json = self._safe_workspace_result(result)
+        if isinstance(existing_messages, list):
+            record.result_json["chat_messages"] = existing_messages
+        self._session.flush()
+        return self._to_workspace_task(record)
+
+    def list_workspace_chat_messages(self, task_id: str, project_id: str, user_id: int) -> list[dict[str, Any]] | None:
+        """Return the persisted user-visible transcript for one owned workspace Chat."""
+        record = self._session.scalar(select(AgentTask).where(AgentTask.task_id == task_id, AgentTask.project_id == project_id, AgentTask.user_id == user_id))
+        if record is None:
+            return None
+        messages = (record.result_json or {}).get("chat_messages", [])
+        if not isinstance(messages, list):
+            return []
+        safe_messages: list[dict[str, Any]] = []
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"} or not isinstance(item.get("content"), str):
+                continue
+            message: dict[str, Any] = {"role": str(item["role"]), "content": str(item["content"])}
+            if isinstance(item.get("display_result"), dict):
+                message["display_result"] = self._safe_workspace_result(item["display_result"])
+            safe_messages.append(message)
+        return safe_messages
+
+    def append_workspace_chat_message(
+        self,
+        task_id: str,
+        project_id: str,
+        user_id: int,
+        role: str,
+        content: str,
+        display_result: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]] | None:
+        """Append one user-visible message without overwriting the Agent result projection."""
+        record = self._session.scalar(select(AgentTask).where(AgentTask.task_id == task_id, AgentTask.project_id == project_id, AgentTask.user_id == user_id))
+        if record is None:
+            return None
+        result = dict(record.result_json or {})
+        existing_messages = result.get("chat_messages", [])
+        messages = list(existing_messages) if isinstance(existing_messages, list) else []
+        message: dict[str, Any] = {"role": role, "content": content}
+        if role == "assistant" and isinstance(display_result, dict):
+            message["display_result"] = self._safe_workspace_result(display_result)
+        messages.append(message)
+        result["chat_messages"] = messages[-200:]
+        record.result_json = result
+        return self.list_workspace_chat_messages(task_id, project_id, user_id)
+
+    @staticmethod
+    def _safe_workspace_result(result: dict[str, Any]) -> dict[str, Any]:
+        """Keep only browser-safe Agent result fields needed to rebuild a result card."""
+        scalar_keys = (
+            "agent_title", "response_status", "call_state", "failure_category", "artifact_count",
+            "evidence_count", "memory_update_count", "new_pending_count", "http_status", "elapsed_ms",
+        )
+        safe = {key: result[key] for key in scalar_keys if key in result and isinstance(result[key], (str, int, float, bool, type(None)))}
+        safe["artifacts"] = _bounded_display_list(
+            result.get("artifacts"),
+            12,
+            30000,
+            {"artifact_type", "title", "summary", "content", "structured_data"},
+        )
+        safe["evidence"] = _bounded_display_list(
+            result.get("evidence"),
+            12,
+            8000,
+            {
+                "title", "authors", "year", "venue_or_publisher", "doi", "url", "section",
+                "evidence_summary", "evidence_level", "verification_status", "access_status",
+            },
+        )
+        safe["warnings"] = _bounded_display_list(
+            result.get("warnings"),
+            12,
+            3000,
+            {"warning_code", "message"},
+        )
+        safe["errors"] = _bounded_display_list(
+            result.get("errors"),
+            12,
+            3000,
+            {"error_code", "message", "field", "recoverable", "suggested_action"},
+        )
+        return safe
+
+    def list_memory_selection_items(self, project_id: str, user_id: int) -> list[dict[str, Any]] | None:
+        """Return metadata-only selectable ProjectMemory items; never expose object_json."""
+        owner_filter = Project.owner_user_id.is_(None) if user_id <= 0 else Project.owner_user_id == user_id
+        project = self._session.scalar(select(Project).where(Project.project_id == project_id, owner_filter))
+        if project is None:
+            return None
+        items: list[dict[str, Any]] = []
+        if project.research_topic:
+            items.append({"ref": "project-profile", "kind": "project_profile", "label": "项目基础资料", "detail": project.research_topic, "status": "confirmed"})
+        if project.research_background:
+            items.append({"ref": "project-background", "kind": "project_background", "label": "研究背景", "detail": "已填写，可作为任务背景", "status": "confirmed"})
+        statement = select(ProjectObject).where(ProjectObject.project_id == project_id, ProjectObject.object_collection != "version_history").order_by(ProjectObject.created_at.asc(), ProjectObject.object_id.asc())
+        for record in self._session.scalars(statement):
+            items.append({"ref": record.object_id, "kind": record.object_collection, "label": f"{record.object_collection} · {record.object_id}", "detail": f"来源：{record.source_agent or '用户'}｜版本：{record.object_version}", "status": record.confirmation_status})
+        return items
+
+    def get_context_snapshot(self, project_id: str, context_refs: Sequence[str] | None = None) -> ProjectContextSnapshot | None:
+        """Return a safe context snapshot, optionally narrowed to confirmed object refs."""
         project = self._session.get(Project, project_id)
         if project is None:
             return None
+        selected_refs = list(dict.fromkeys(context_refs or []))
+        object_refs = [ref for ref in selected_refs if not ref.startswith("project-")]
+        relevant_objects: dict[str, list[dict[str, Any]]] = {}
+        selected = SelectedObjectRefs()
+        if object_refs:
+            objects = self.get_objects_by_refs(project_id, object_refs)
+            for item in objects:
+                relevant_objects.setdefault(item.object_collection, []).append({
+                    "object_id": item.object_id,
+                    "object_type": item.object_type,
+                    "object_status": item.object_status,
+                    "confirmation_status": item.confirmation_status,
+                    "object_version": item.object_version,
+                    "source_agent": item.source_agent,
+                })
+            selected = self._selected_refs_from_objects(objects)
         return ProjectContextSnapshot(
             project_id=project.project_id,
             project_version=project.project_version,
             project_stage=project.project_stage,
             research_topic=project.research_topic,
             research_background_summary=project.research_background,
-            selected_object_refs=SelectedObjectRefs(),
-            relevant_objects={},
+            selected_object_refs=selected,
+            relevant_objects=relevant_objects,
             known_constraints=project.research_constraints_json,
             pending_confirmations=[],
         )
+
+    def get_objects_by_refs(self, project_id: str, object_refs: Sequence[str]) -> list[FormalProjectObject]:
+        """Return only confirmed objects explicitly selected by the current user."""
+        refs = list(dict.fromkeys(object_refs))
+        if not refs:
+            return []
+        statement = select(ProjectObject).where(
+            ProjectObject.project_id == project_id,
+            ProjectObject.object_id.in_(refs),
+            ProjectObject.object_collection != "version_history",
+        )
+        records = list(self._session.scalars(statement))
+        by_id = {record.object_id: record for record in records}
+        missing = [ref for ref in refs if ref not in by_id]
+        if missing:
+            raise InvalidContextSelectionError(f"Unknown ProjectMemory references: {', '.join(missing)}")
+        allowed_statuses = {"user_confirmed", "expert_confirmed", "validated", "partially_supported"}
+        disallowed = [ref for ref in refs if by_id[ref].confirmation_status not in allowed_statuses or by_id[ref].object_status in {"proposed", "pending", "rejected"}]
+        if disallowed:
+            raise InvalidContextSelectionError("Only confirmed ProjectMemory objects may be selected.")
+        return [self._to_formal_project_object(by_id[ref]) for ref in refs]
+
+    @staticmethod
+    def _selected_refs_from_objects(objects: Sequence[FormalProjectObject]) -> SelectedObjectRefs:
+        mapping = {
+            "research_questions": "research_question_ids", "candidate_innovations": "innovation_ids",
+            "hypotheses": "hypothesis_ids", "experiment_plans": "experiment_plan_ids", "results": "result_ids",
+        }
+        values: dict[str, list[str]] = {field: [] for field in mapping.values()}
+        for item in objects:
+            field = mapping.get(item.object_collection)
+            if field:
+                values[field].append(item.object_id)
+        return SelectedObjectRefs(**values)
 
     def update_project_profile(
         self, project_id: str, profile_update: ProjectProfileUpdate
@@ -868,6 +1149,22 @@ class ProjectMemoryRepository:
             created_at=record.created_at,
             updated_at=record.updated_at,
             object_json=deepcopy(record.object_json),
+        )
+
+    @staticmethod
+    def _to_workspace_task(record: AgentTask) -> WorkspaceTask:
+        return WorkspaceTask(
+            task_id=record.task_id,
+            project_id=record.project_id,
+            agent_key=record.agent_key,
+            task_prompt=record.task_prompt,
+            context_refs=list(record.context_refs_json or []),
+            source_task_id=record.source_task_id,
+            status=record.status,
+            result_summary=record.result_summary,
+            result=deepcopy(record.result_json),
+            created_at=record.created_at,
+            updated_at=record.updated_at,
         )
 
     def _grouped_object_counts(self, project_id: str, column: Any) -> dict[str, int]:

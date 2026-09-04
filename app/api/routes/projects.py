@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timezone
+import math
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.api.dependencies import get_database_session
+from app.api.auth_dependencies import require_current_user
+from app.persistence.models import User, Project
 from app.persistence.repositories import (
     DuplicateProjectObjectError,
     PendingUpdateDecisionStateError,
@@ -20,6 +24,7 @@ from app.persistence.repositories import (
     ProjectVersionConflictError,
     TargetObjectMismatchError,
     UnsupportedMemoryUpdateError,
+    InvalidContextSelectionError,
 )
 from app.schemas.common import ErrorItem, ProjectId
 from app.schemas.entry import Ag00UserInput
@@ -32,6 +37,8 @@ from app.services.demo_agents import (
     DemoPrerequisiteError,
     build_demo_agent_request,
     build_linked_demo_agent_request,
+    build_project_linked_agent_request,
+    build_standalone_ag03_request,
     get_demo_agent_spec,
 )
 from app.services.request_preparation import prepare_ag01_request
@@ -54,6 +61,32 @@ class ResolveProjectRequest(BaseModel):
         return normalized_value
 
 
+class ProjectCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_name: str = Field(default="未命名项目", min_length=1, max_length=512)
+
+    @field_validator("project_name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
+class ProjectRenameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_name: str = Field(min_length=1, max_length=512)
+
+    @field_validator("project_name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
 class ResearchInsightRequest(BaseModel):
     """Page-only input for one explicit research-insight request."""
 
@@ -62,6 +95,7 @@ class ResearchInsightRequest(BaseModel):
     session_id: str
     user_query: str
     requested_language: str = "zh-CN"
+    context_refs: list[str] = Field(default_factory=list, max_length=100)
 
     @field_validator("session_id", "user_query")
     @classmethod
@@ -71,6 +105,14 @@ class ResearchInsightRequest(BaseModel):
             raise ValueError("must be a non-empty string")
         return normalized_value
 
+    @field_validator("context_refs")
+    @classmethod
+    def normalize_context_refs(cls, value: list[str]) -> list[str]:
+        normalized = [item.strip() for item in value]
+        if any(not item for item in normalized) or len(set(normalized)) != len(normalized):
+            raise ValueError("context_refs must contain unique non-blank values")
+        return normalized
+
 
 class DemoAgentRequest(BaseModel):
     """Page-only control for an explicit fixed AG01--AG04 demo template."""
@@ -79,6 +121,7 @@ class DemoAgentRequest(BaseModel):
 
     session_id: str
     requested_language: str = "zh-CN"
+    context_refs: list[str] = Field(default_factory=list, max_length=100)
 
     @field_validator("session_id")
     @classmethod
@@ -88,14 +131,170 @@ class DemoAgentRequest(BaseModel):
             raise ValueError("must be a non-empty string")
         return normalized_value
 
+    @field_validator("context_refs")
+    @classmethod
+    def normalize_context_refs(cls, value: list[str]) -> list[str]:
+        normalized = [item.strip() for item in value]
+        if any(not item for item in normalized) or len(set(normalized)) != len(normalized):
+            raise ValueError("context_refs must contain unique non-blank values")
+        return normalized
+
+
+class SpecialistAgentRequest(BaseModel):
+    """Normal page input for a user-requested project-linked specialist run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_query: str = Field(min_length=1, max_length=20000)
+    requested_language: str = "zh-CN"
+    context_refs: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("session_id", "user_query")
+    @classmethod
+    def require_non_blank_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("must be a non-empty string")
+        return normalized
+
+
+class StandaloneAg03ResultRow(BaseModel):
+    """One explicitly supplied numeric observation for independent AG03 analysis."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    experiment_id: str = Field(min_length=1, max_length=160)
+    metric_name: str = Field(min_length=1, max_length=160)
+    value: float
+    case_id: str | None = Field(default=None, max_length=160)
+
+    @field_validator("experiment_id", "metric_name", "case_id")
+    @classmethod
+    def normalize_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("must not be blank")
+        return normalized
+
+    @field_validator("value")
+    @classmethod
+    def require_finite_value(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("must be finite")
+        return value
+
+
+class StandaloneAg03Request(BaseModel):
+    """Page-only AG03 request with no implicit project-memory dependency."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_query: str = Field(min_length=1, max_length=20000)
+    structured_results: list[StandaloneAg03ResultRow] = Field(min_length=1, max_length=1000)
+    hypothesis: str | None = Field(default=None, max_length=4000)
+    experiment_description: str | None = Field(default=None, max_length=8000)
+    save_to_project: bool = False
+    target_project_id: ProjectId | None = None
+    requested_language: str = "zh-CN"
+
+    @field_validator("session_id", "user_query", "hypothesis", "experiment_description")
+    @classmethod
+    def normalize_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("must not be blank")
+        return normalized
+
+    @field_validator("target_project_id")
+    @classmethod
+    def normalize_target_project_id(cls, value: ProjectId | None) -> ProjectId | None:
+        return value
+
+    @model_validator(mode="after")
+    def require_consistent_save_choice(self) -> "StandaloneAg03Request":
+        if self.save_to_project and self.target_project_id is None:
+            raise ValueError("target_project_id is required when save_to_project is true")
+        if not self.save_to_project and self.target_project_id is not None:
+            raise ValueError("target_project_id requires save_to_project=true")
+        return self
+
+class WorkspaceTaskCreateRequest(BaseModel):
+    """Internal page task metadata; it is not a public AgentRequest."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    agent_key: str
+    task_prompt: str = Field(min_length=1, max_length=20000)
+    context_refs: list[str] = Field(default_factory=list, max_length=100)
+    source_task_id: str | None = None
+
+    @field_validator("agent_key")
+    @classmethod
+    def validate_agent_key(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in {"ag01", "ag02", "ag03", "ag04"}:
+            raise ValueError("unsupported agent_key")
+        return value
+
+    @field_validator("task_prompt")
+    @classmethod
+    def normalize_prompt(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("task_prompt must not be blank")
+        return value
+
+    @field_validator("context_refs")
+    @classmethod
+    def normalize_context_refs(cls, value: list[str]) -> list[str]:
+        normalized = [item.strip() for item in value]
+        if any(not item for item in normalized) or len(set(normalized)) != len(normalized):
+            raise ValueError("context_refs must contain unique non-blank values")
+        return normalized
+
+
+class WorkspaceTaskResultRequest(BaseModel):
+    """Safe result projection from a completed page task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    result: dict[str, object]
+
+
+class WorkspaceChatMessageRequest(BaseModel):
+    """One persisted browser message belonging to an existing workspace Chat."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: str = Field(pattern=r"^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=120000)
+    display_result: dict[str, object] | None = None
+
+    @field_validator("content")
+    @classmethod
+    def normalize_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("content must not be blank")
+        return value
+
 
 class PendingUpdateDisplay(BaseModel):
-    """Minimal browser display projection; it never exposes MemoryUpdate.new_value."""
+    """Allow-listed browser projection; it never exposes MemoryUpdate.new_value."""
 
     model_config = ConfigDict(extra="forbid")
 
     update_id: str
     target_collection: str
+    target_object_id: str
+    display_label: str
+    display_summary: str | None
     reason: str
     source_agent: str
     created_at: datetime
@@ -145,14 +344,175 @@ class PendingUpdateBatchDecisionRequest(BaseModel):
 
 def create_projects_router() -> APIRouter:
     """Create the small JSON API without embedding SQL in route handlers."""
-    router = APIRouter(prefix="/api/projects", tags=["projects"])
+    router = APIRouter(prefix="/api/projects", tags=["projects"], dependencies=[Depends(require_current_user)])
+
+    @router.get("/", response_model=None)
+    def list_projects(request: Request, session: Session = Depends(get_database_session)) -> dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        if user is None:
+            return {"projects": []}
+        owner_id = user.id if user is not None else 0
+        return {"projects": ProjectMemoryRepository(session).list_project_summaries(owner_id)}
+
+    @router.post("/", response_model=None)
+    def create_project(body: ProjectCreateRequest, request: Request, session: Session = Depends(get_database_session)) -> dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        repository = ProjectMemoryRepository(session)
+        effective_owner_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        context = repository.create_project(
+            project_name=body.project_name,
+            owner_display_name=user.username if user is not None else "未指定用户",
+            owner_user_id=effective_owner_id,
+        )
+        session.commit()
+        return {"project_context": context.model_dump(mode="json")}
+
+    @router.post("/standalone-agent-runs/ag03", response_model=None)
+    def run_standalone_ag03(
+        body: StandaloneAg03Request,
+        request: Request,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        """Run AG03 only from this request's user-provided structured results.
+
+        No-save runs neither persist a trace nor stage MemoryUpdates. Explicit
+        project saving is the sole path that enters the established pending
+        update confirmation workflow.
+        """
+        spec = get_demo_agent_spec("ag03")
+        if spec is None:
+            return _error_response([_safe_specialist_execution_failure_error()], status_code=500)
+
+        repository = ProjectMemoryRepository(session)
+        project_context = None
+        if body.save_to_project:
+            assert body.target_project_id is not None
+            user: User | None = getattr(request.state, "current_user", None)
+            target = session.get(Project, body.target_project_id)
+            if target is None or (
+                request.app.state.auth_required and (user is None or target.owner_user_id != user.id)
+            ):
+                return _error_response([_project_not_found_error()], status_code=404)
+            project_context = repository.get_project_context(body.target_project_id)
+            if project_context is None:
+                return _error_response([_project_not_found_error()], status_code=404)
+
+        try:
+            agent_request = build_standalone_ag03_request(
+                session_id=body.session_id,
+                user_query=body.user_query,
+                hypothesis=body.hypothesis,
+                experiment_description=body.experiment_description,
+                structured_results=[row.model_dump(mode="json") for row in body.structured_results],
+                project_id=project_context.project_id if project_context is not None else None,
+                base_project_version=project_context.project_version if project_context is not None else 1,
+                requested_language=body.requested_language,
+            )
+        except ValueError:
+            return _error_response(
+                [
+                    ErrorItem(
+                        error_code=ErrorCode.INVALID_REQUEST,
+                        message="独立结果验证输入不符合要求。",
+                        field="structured_results",
+                        recoverable=True,
+                        suggested_action="补充至少一条包含实验组、指标和有限数值的结构化结果。",
+                    )
+                ],
+                status_code=422,
+            )
+
+        client, close_client = request.app.state.demo_agent_client_lease_factory(spec)
+        started_at = datetime.now(timezone.utc)
+        try:
+            if project_context is not None:
+                execution = execute_ag01_request(
+                    agent_request,
+                    client=client,
+                    repository=repository,
+                    session=session,
+                    agent_id=spec.agent_id,
+                )
+                session.commit()
+                response = execution.call_result.agent_response
+                combined_errors = [*execution.errors]
+                if response is not None:
+                    combined_errors.extend(response.errors)
+                refreshed = repository.get_project_context(project_context.project_id)
+                return _standalone_ag03_payload(
+                    spec=spec,
+                    call_result=execution.call_result,
+                    response=response,
+                    errors=combined_errors,
+                    started_at=execution.trace_record.started_at,
+                    completed_at=execution.trace_record.completed_at,
+                    save_to_project=True,
+                    new_pending_count=len(execution.staged_update_ids),
+                    pending_update_count=len(repository.list_pending_updates(project_context.project_id)),
+                    project_version=(refreshed.project_version if refreshed is not None else project_context.project_version),
+                    trace_persisted=True,
+                )
+
+            call_result = client.invoke(agent_request)
+            response = call_result.agent_response
+            # Independent analysis never retains or exposes proposed writes.
+            if response is not None:
+                response = response.model_copy(update={"memory_updates": []})
+            combined_errors = [*call_result.errors]
+            if response is not None:
+                combined_errors.extend(response.errors)
+            return _standalone_ag03_payload(
+                spec=spec,
+                call_result=call_result,
+                response=response,
+                errors=combined_errors,
+                started_at=started_at,
+                completed_at=datetime.now(timezone.utc),
+                save_to_project=False,
+                new_pending_count=0,
+                pending_update_count=0,
+                project_version=None,
+                trace_persisted=False,
+            )
+        except Exception:
+            session.rollback()
+            return _error_response([_safe_standalone_execution_failure_error()], status_code=500)
+        finally:
+            if close_client is not None:
+                close_client()
+
+    @router.patch("/{project_id}/name", response_model=None)
+    def rename_project(
+        project_id: ProjectId,
+        body: ProjectRenameRequest,
+        request: Request,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        project = session.get(Project, project_id)
+        if project is None or (
+            request.app.state.auth_required and (user is None or project.owner_user_id != user.id)
+        ):
+            return _error_response([_project_not_found_error()], status_code=404)
+        project.project_name = body.project_name
+        project.project_version = int(project.project_version) + 1
+        session.commit()
+        return {"project_context": ProjectMemoryRepository(session).get_project_context(project_id).model_dump(mode="json")}
 
     @router.post("/resolve", response_model=None)
     def resolve_project(
         body: ResolveProjectRequest,
+        request: Request,
         session: Session = Depends(get_database_session),
     ) -> JSONResponse | dict:
         repository = ProjectMemoryRepository(session)
+        user: User | None = getattr(request.state, "current_user", None)
+        if request.app.state.auth_required and user is None:
+            return _error_response([_authentication_required_error()], status_code=401)
+        if body.project_id is not None:
+            owned = session.get(Project, body.project_id)
+            if request.app.state.auth_required and (owned is None or owned.owner_user_id != user.id):  # type: ignore[union-attr]
+                return _error_response([_project_not_found_error()], status_code=404)
         resolved = resolve_project_context(
             Ag00UserInput(
                 user_query="网页项目入口",
@@ -161,6 +521,8 @@ def create_projects_router() -> APIRouter:
                 input_files=[],
             ),
             repository,
+            owner_user_id=user.id if user is not None else None,
+            owner_display_name=user.username if user is not None else None,
         )
         if resolved.resolution_status.value == "failed":
             session.rollback()
@@ -174,6 +536,97 @@ def create_projects_router() -> APIRouter:
         if context is None:
             return _error_response([_project_not_found_error()], status_code=404)
         return context.model_dump(mode="json")
+
+    @router.delete("/{project_id}", response_model=None)
+    def delete_project(project_id: ProjectId, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request, "state", None) and getattr(request.state, "current_user", None)
+        project = session.get(Project, project_id)
+        if project is None or (request.app.state.auth_required and (user is None or project.owner_user_id != user.id)):
+            return _error_response([_project_not_found_error()], status_code=404)
+        from app.persistence.models import AgentTask, AgentTrace, PendingUpdate, ProjectObject, SessionState
+        for model in (AgentTask, AgentTrace, PendingUpdate, ProjectObject, SessionState):
+            session.execute(model.__table__.delete().where(model.project_id == project_id))
+        session.delete(project)
+        session.commit()
+        return {"deleted": True, "project_id": project_id}
+
+    @router.get("/{project_id}/memory-items", response_model=None)
+    def list_memory_items(project_id: ProjectId, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        items = ProjectMemoryRepository(session).list_memory_selection_items(project_id, user.id if user else 0)
+        if items is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        return {"project_id": project_id, "items": items}
+
+    @router.get("/{project_id}/tasks", response_model=None)
+    def list_workspace_tasks(project_id: ProjectId, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        tasks = ProjectMemoryRepository(session).list_workspace_tasks(project_id, user.id if user else 0)
+        if tasks is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        return {"project_id": project_id, "tasks": [_workspace_task_payload(task) for task in tasks]}
+
+    @router.post("/{project_id}/tasks", response_model=None)
+    def create_workspace_task(project_id: ProjectId, body: WorkspaceTaskCreateRequest, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        effective_user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        if effective_user_id is None:
+            return _error_response([_authentication_required_error()], status_code=401)
+        try:
+            task = ProjectMemoryRepository(session).create_workspace_task(project_id, effective_user_id, body.agent_key, body.task_prompt, body.context_refs, body.source_task_id)
+            session.commit()
+        except ProjectNotFoundError:
+            session.rollback()
+            return _error_response([_project_not_found_error()], status_code=404)
+        except ValueError as exc:
+            session.rollback()
+            return _error_response([ErrorItem(error_code=ErrorCode.INVALID_REQUEST, message=str(exc), field=None, recoverable=True, suggested_action="检查任务 Agent、来源任务和上下文选择。")], status_code=422)
+        return {"task": _workspace_task_payload(task)}
+
+    @router.patch("/{project_id}/tasks/{task_id}/result", response_model=None)
+    def update_workspace_task_result(project_id: ProjectId, task_id: str, body: WorkspaceTaskResultRequest, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        task = ProjectMemoryRepository(session).update_workspace_task_result(task_id, project_id, user.id if user else -1, body.result)
+        if task is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        session.commit()
+        return {"task": _workspace_task_payload(task)}
+
+    @router.get("/{project_id}/tasks/{task_id}/messages", response_model=None)
+    def list_workspace_chat_messages(project_id: ProjectId, task_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        messages = ProjectMemoryRepository(session).list_workspace_chat_messages(task_id, project_id, user.id if user else -1)
+        if messages is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        return {"task_id": task_id, "messages": messages}
+
+    @router.post("/{project_id}/tasks/{task_id}/messages", response_model=None)
+    def append_workspace_chat_message(project_id: ProjectId, task_id: str, body: WorkspaceChatMessageRequest, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        messages = ProjectMemoryRepository(session).append_workspace_chat_message(
+            task_id,
+            project_id,
+            user.id if user else -1,
+            body.role,
+            body.content,
+            body.display_result,
+        )
+        if messages is None:
+            session.rollback()
+            return _error_response([_project_not_found_error()], status_code=404)
+        session.commit()
+        return {"task_id": task_id, "messages": messages}
+
+    @router.delete("/{project_id}/tasks/{task_id}", response_model=None)
+    def delete_workspace_task(project_id: ProjectId, task_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        from app.persistence.models import AgentTask
+        task = session.scalar(select(AgentTask).where(AgentTask.task_id == task_id, AgentTask.project_id == project_id, AgentTask.user_id == (user.id if user else 0)))
+        if task is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        session.delete(task)
+        session.commit()
+        return {"deleted": True, "task_id": task_id}
 
     @router.patch("/{project_id}/profile", response_model=None)
     def update_project_profile(
@@ -224,7 +677,10 @@ def create_projects_router() -> APIRouter:
         """Prepare and execute only an explicit AG01 request, committing its safe audit result."""
         repository = ProjectMemoryRepository(session)
         project_context = repository.get_project_context(project_id)
-        context_snapshot = repository.get_context_snapshot(project_id)
+        try:
+            context_snapshot = repository.get_context_snapshot(project_id, body.context_refs)
+        except InvalidContextSelectionError as exc:
+            return _error_response([ErrorItem(error_code=ErrorCode.INVALID_REQUEST, message=str(exc), field="context_refs", recoverable=True, suggested_action="仅选择当前项目中已确认的 ProjectMemory 对象。")], status_code=422)
         if project_context is None or context_snapshot is None:
             return _error_response([_project_not_found_error()], status_code=404)
 
@@ -340,11 +796,20 @@ def create_projects_router() -> APIRouter:
             )
         repository = ProjectMemoryRepository(session)
         project_context = repository.get_project_context(project_id)
-        context_snapshot = repository.get_context_snapshot(project_id)
+        try:
+            context_snapshot = repository.get_context_snapshot(project_id, body.context_refs)
+        except InvalidContextSelectionError as exc:
+            return _error_response([ErrorItem(error_code=ErrorCode.INVALID_REQUEST, message=str(exc), field="context_refs", recoverable=True, suggested_action="仅选择当前项目中已确认的 ProjectMemory 对象。")], status_code=422)
         if project_context is None or context_snapshot is None:
             return _error_response([_project_not_found_error()], status_code=404)
 
-        formal_objects = repository.get_objects(project_id) or []
+        try:
+            formal_objects = (
+                repository.get_objects_by_refs(project_id, [ref for ref in body.context_refs if not ref.startswith("project-")])
+                if body.context_refs else repository.get_objects(project_id) or []
+            )
+        except InvalidContextSelectionError as exc:
+            return _error_response([ErrorItem(error_code=ErrorCode.INVALID_REQUEST, message=str(exc), field="context_refs", recoverable=True, suggested_action="仅选择当前项目中已确认的 ProjectMemory 对象。")], status_code=422)
         execution_mode = "fixed_gate_fixture"
         try:
             if spec.key != "ag01" and formal_objects:
@@ -456,6 +921,141 @@ def create_projects_router() -> APIRouter:
             "ai_generated_notice": _AI_GENERATED_NOTICE,
         }
 
+    @router.post("/{project_id}/agent-runs/{agent_key}", response_model=None)
+    def run_project_linked_specialist(
+        project_id: ProjectId,
+        agent_key: str,
+        body: SpecialistAgentRequest,
+        request: Request,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        """Run AG02--AG04 from normal user input and confirmed ProjectMemory objects."""
+        spec = get_demo_agent_spec(agent_key)
+        if spec is None or spec.key == "ag01":
+            return _error_response(
+                [
+                    ErrorItem(
+                        error_code=ErrorCode.UNSUPPORTED_TASK_TYPE,
+                        message="The requested specialist route is unavailable.",
+                        field="agent_key",
+                        recoverable=True,
+                        suggested_action="Use research-insight for AG01 or select AG02, AG03, or AG04.",
+                    )
+                ],
+                status_code=404,
+            )
+
+        repository = ProjectMemoryRepository(session)
+        project_context = repository.get_project_context(project_id)
+        try:
+            context_snapshot = repository.get_context_snapshot(project_id, body.context_refs)
+            formal_objects = (
+                repository.get_objects_by_refs(
+                    project_id,
+                    [ref for ref in body.context_refs if not ref.startswith("project-")],
+                )
+                if body.context_refs
+                else repository.get_objects(project_id) or []
+            )
+        except InvalidContextSelectionError as exc:
+            return _error_response(
+                [
+                    ErrorItem(
+                        error_code=ErrorCode.INVALID_REQUEST,
+                        message=str(exc),
+                        field="context_refs",
+                        recoverable=True,
+                        suggested_action="仅选择当前项目中已确认的 ProjectMemory 对象。",
+                    )
+                ],
+                status_code=422,
+            )
+        if project_context is None or context_snapshot is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+
+        try:
+            agent_request = build_project_linked_agent_request(
+                spec,
+                project_context,
+                context_snapshot,
+                formal_objects,
+                session_id=body.session_id,
+                user_query=body.user_query,
+                requested_language=body.requested_language,
+            )
+        except DemoPrerequisiteError as error:
+            return _specialist_blocked_payload(
+                spec,
+                body.user_query,
+                error,
+                repository,
+                project_id,
+                project_context.project_version,
+            )
+
+        client, close_client = request.app.state.demo_agent_client_lease_factory(spec)
+        try:
+            execution = execute_ag01_request(
+                agent_request,
+                client=client,
+                repository=repository,
+                session=session,
+                agent_id=spec.agent_id,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            return _error_response([_safe_specialist_execution_failure_error()], status_code=500)
+        finally:
+            if close_client is not None:
+                close_client()
+
+        response = execution.call_result.agent_response
+        combined_errors = [*execution.errors]
+        if response is not None:
+            combined_errors.extend(response.errors)
+        refreshed_context = repository.get_project_context(project_id)
+        return {
+            "agent_key": spec.key,
+            "agent_title": spec.title,
+            "user_query": body.user_query,
+            "execution_mode": "project_linked",
+            "call_state": execution.call_result.call_state.value,
+            "failure_category": (
+                execution.call_result.failure_category.value
+                if execution.call_result.failure_category
+                else None
+            ),
+            "http_status": execution.call_result.http_status,
+            "correlation_checks": execution.call_result.correlation_checks,
+            "response_status": response.status.value if response is not None else None,
+            "summary_text": response.summary_text if response is not None else None,
+            "artifacts": _display_artifacts(response),
+            "evidence": _display_evidence(response),
+            "artifact_count": len(response.artifacts) if response is not None else 0,
+            "evidence_count": len(response.evidence) if response is not None else 0,
+            "memory_update_count": len(response.memory_updates) if response is not None else 0,
+            "warning_count": len(response.warnings) if response is not None else 0,
+            "error_count": len(combined_errors),
+            "warnings": [
+                warning.model_dump(mode="json") for warning in (response.warnings if response else [])
+            ],
+            "errors": _safe_errors(combined_errors),
+            "new_pending_count": len(execution.staged_update_ids),
+            "pending_update_count": len(repository.list_pending_updates(project_id)),
+            "project_version": (
+                refreshed_context.project_version
+                if refreshed_context is not None
+                else project_context.project_version
+            ),
+            "elapsed_ms": _elapsed_ms(
+                execution.trace_record.started_at,
+                execution.trace_record.completed_at,
+            ),
+            "trace_persisted": True,
+            "ai_generated_notice": _AI_GENERATED_NOTICE,
+        }
+
     @router.get("/{project_id}/pending-updates", response_model=None)
     def list_pending_updates(
         project_id: ProjectId,
@@ -470,6 +1070,9 @@ def create_projects_router() -> APIRouter:
                 PendingUpdateDisplay(
                     update_id=record.update_id,
                     target_collection=record.memory_update.target_collection,
+                    target_object_id=record.memory_update.target_object_id,
+                    display_label=_pending_update_display_label(record.memory_update),
+                    display_summary=_pending_update_display_summary(record.memory_update),
                     reason=record.memory_update.reason,
                     source_agent=record.source_agent,
                     created_at=record.created_at,
@@ -597,6 +1200,16 @@ def _project_not_found_error() -> ErrorItem:
     )
 
 
+def _authentication_required_error() -> ErrorItem:
+    return ErrorItem(
+        error_code="E401_AUTHENTICATION_REQUIRED",
+        message="请先登录后再访问项目。",
+        field=None,
+        recoverable=True,
+        suggested_action="登录后重试。",
+    )
+
+
 def _project_version_conflict_error() -> ErrorItem:
     return ErrorItem(
         error_code=ErrorCode.PROJECT_VERSION_CONFLICT,
@@ -666,6 +1279,121 @@ def _safe_demo_execution_failure_error() -> ErrorItem:
     )
 
 
+def _safe_specialist_execution_failure_error() -> ErrorItem:
+    """Keep normal specialist exceptions and vendor details out of browser output."""
+    return ErrorItem(
+        error_code=ErrorCode.SUBFLOW_FAILED,
+        message="专业 Agent 执行未完成。",
+        field=None,
+        recoverable=True,
+        suggested_action="检查项目中已确认的前置资料后再提交。",
+    )
+
+
+def _safe_standalone_execution_failure_error() -> ErrorItem:
+    """Keep independent-run exceptions and provider details out of the browser."""
+    return ErrorItem(
+        error_code=ErrorCode.SUBFLOW_FAILED,
+        message="AG03 独立结果验证未完成。",
+        field=None,
+        recoverable=True,
+        suggested_action="检查结构化结果后再显式提交。",
+    )
+
+
+def _standalone_ag03_payload(
+    *,
+    spec,
+    call_result,
+    response,
+    errors: list[ErrorItem] | tuple[ErrorItem, ...],
+    started_at: datetime,
+    completed_at: datetime,
+    save_to_project: bool,
+    new_pending_count: int,
+    pending_update_count: int,
+    project_version: int | None,
+    trace_persisted: bool,
+) -> dict:
+    """Return a browser-safe projection without request data or vendor envelopes."""
+    return {
+        "agent_key": spec.key,
+        "agent_title": "AG03 独立验证",
+        "execution_mode": "standalone_result_validation",
+        "save_to_project": save_to_project,
+        "call_state": call_result.call_state.value,
+        "failure_category": (
+            call_result.failure_category.value if call_result.failure_category else None
+        ),
+        "http_status": call_result.http_status,
+        "correlation_checks": call_result.correlation_checks,
+        "response_status": response.status.value if response is not None else None,
+        "summary_text": response.summary_text if response is not None else None,
+        "artifacts": _display_artifacts(response),
+        "evidence": _display_evidence(response),
+        "artifact_count": len(response.artifacts) if response is not None else 0,
+        "evidence_count": len(response.evidence) if response is not None else 0,
+        "memory_update_count": len(response.memory_updates) if response is not None else 0,
+        "warning_count": len(response.warnings) if response is not None else 0,
+        "error_count": len(errors),
+        "warnings": [warning.model_dump(mode="json") for warning in (response.warnings if response else [])],
+        "errors": _safe_errors(errors),
+        "new_pending_count": new_pending_count,
+        "pending_update_count": pending_update_count,
+        "project_version": project_version,
+        "elapsed_ms": _elapsed_ms(started_at, completed_at),
+        "trace_persisted": trace_persisted,
+        "ai_generated_notice": _AI_GENERATED_NOTICE,
+    }
+
+
+def _specialist_blocked_payload(
+    spec,
+    user_query: str,
+    error: DemoPrerequisiteError,
+    repository: ProjectMemoryRepository,
+    project_id: str,
+    project_version: int,
+) -> dict:
+    """Return a safe pre-call block for a normal project-linked specialist request."""
+    return {
+        "agent_key": spec.key,
+        "agent_title": spec.title,
+        "user_query": user_query,
+        "execution_mode": "project_linked",
+        "call_state": "blocked",
+        "failure_category": None,
+        "http_status": None,
+        "correlation_checks": {},
+        "response_status": "blocked",
+        "summary_text": "该阶段尚缺少上游已确认项目对象，尚未调用专业 Agent。",
+        "artifacts": [],
+        "evidence": [],
+        "artifact_count": 0,
+        "evidence_count": 0,
+        "memory_update_count": 0,
+        "warning_count": 0,
+        "error_count": 1,
+        "warnings": [],
+        "errors": [
+            {
+                "error_code": ErrorCode.OBJECT_STATUS_NOT_ALLOWED.value,
+                "message": "该阶段所需的上游对象尚未全部确认。",
+                "field": "project_objects",
+                "recoverable": True,
+                "suggested_action": "先确认上游 Agent 生成的项目对象，再继续当前阶段。",
+            }
+        ],
+        "new_pending_count": 0,
+        "pending_update_count": len(repository.list_pending_updates(project_id)),
+        "project_version": project_version,
+        "elapsed_ms": None,
+        "trace_persisted": False,
+        "ai_generated_notice": _AI_GENERATED_NOTICE,
+        "missing_collections": list(error.missing_collections),
+    }
+
+
 def _missing_research_info_error(missing_fields: list[str]) -> ErrorItem:
     """Give the page one public, actionable error when Router only supplied field paths."""
     return ErrorItem(
@@ -733,6 +1461,71 @@ def _project_review_payload(review) -> dict:
     if review.latest_version_record is not None:
         payload["latest_version_record"] = review.latest_version_record.model_dump(mode="json")
     return payload
+
+
+def _workspace_task_payload(task) -> dict:
+    return {
+        "task_id": task.task_id,
+        "project_id": task.project_id,
+        "agent_key": task.agent_key,
+        "task_prompt": task.task_prompt,
+        "context_refs": task.context_refs,
+        "source_task_id": task.source_task_id,
+        "status": task.status,
+        "result_summary": task.result_summary,
+        "result": task.result,
+        "created_at": task.created_at.isoformat(),
+        "updated_at": task.updated_at.isoformat(),
+    }
+
+
+def _pending_update_display_label(memory_update) -> str:
+    """Return one short user-facing label from a public proposed object."""
+    value = memory_update.new_value
+    label_by_collection = {
+        "research_questions": "研究问题",
+        "candidate_innovations": "候选创新",
+        "evidence": "文献证据",
+        "claims": "研究主张",
+        "hypotheses": "研究假设",
+        "experiment_plans": "实验方案",
+        "evaluation_metrics": "评价指标",
+        "results": "实验结果",
+        "conclusions": "研究结论",
+        "academic_materials": "学术材料",
+    }
+    for field in ("title", "name", "metric_name"):
+        candidate = value.get(field)
+        if isinstance(candidate, str) and candidate.strip():
+            return _display_text(candidate, 120)
+    return label_by_collection.get(memory_update.target_collection, memory_update.target_collection)
+
+
+def _pending_update_display_summary(memory_update) -> str | None:
+    """Expose a bounded, purpose-specific preview without returning object JSON."""
+    value = memory_update.new_value
+    fields_by_collection = {
+        "research_questions": ("question", "scope", "motivation"),
+        "candidate_innovations": ("proposed_idea", "existing_gap", "expected_contribution"),
+        "evidence": ("evidence_summary",),
+        "claims": ("claim_text", "statement", "claim"),
+        "hypotheses": ("statement", "hypothesis"),
+        "experiment_plans": ("objective", "summary", "plan_summary"),
+        "evaluation_metrics": ("definition", "description"),
+        "results": ("result_summary", "summary"),
+        "conclusions": ("conclusion_text", "statement", "summary"),
+        "academic_materials": ("summary",),
+    }
+    for field in fields_by_collection.get(memory_update.target_collection, ("summary", "description")):
+        candidate = value.get(field)
+        if isinstance(candidate, str) and candidate.strip():
+            return _display_text(candidate, 320)
+    return None
+
+
+def _display_text(value: str, limit: int) -> str:
+    normalized = " ".join(value.split())
+    return normalized if len(normalized) <= limit else normalized[: limit - 1].rstrip() + "…"
 
 
 def _version_record_summary(version_record) -> dict | None:

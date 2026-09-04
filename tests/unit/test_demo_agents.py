@@ -8,7 +8,10 @@ import pytest
 
 from app.persistence.repositories import FormalProjectObject
 from app.schemas.project import ProjectContextSnapshot, ResearchProjectContext
-from app.api.dependencies import create_demo_agent_client_lease_factory
+from app.api.dependencies import (
+    create_ag01_client_lease_factory,
+    create_demo_agent_client_lease_factory,
+)
 from app.core.config import Settings
 from app.services.demo_agents import (
     AG01_GOLDEN_CALLER,
@@ -147,6 +150,24 @@ def test_ag01_and_ag04_fixed_demos_use_the_streaming_workflow_client() -> None:
             ag02_close()
         if ag04_close is not None:
             ag04_close()
+
+
+def test_normal_ag01_web_client_uses_the_verified_streaming_transport() -> None:
+    settings = Settings(
+        _env_file=None,
+        XINGCHEN_WORKFLOW_API_BASE="https://mock.invalid/workflow/v1/chat/completions",
+        XINGCHEN_API_KEY="mock-key",
+        XINGCHEN_API_SECRET="mock-secret",
+        AG01_FLOW_ID="mock-ag01-flow",
+    )
+    client, close_client = create_ag01_client_lease_factory(settings)()
+    try:
+        assert client._config.use_streaming_workflow_api is True
+        assert client._config.use_async_workflow_api is False
+        assert client._config.bot_id == "AG01_ResearchInsight_DEV"
+    finally:
+        if close_client is not None:
+            close_client()
 
 
 def test_ag01_web_template_requests_all_minimum_display_outputs_from_one_open_full_text(

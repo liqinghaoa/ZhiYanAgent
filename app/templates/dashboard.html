@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>工作台 | 智研工坊</title><link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body><main class="page-shell">
+  <header class="dashboard-header">
+    <div><p class="eyebrow">智研工坊</p><h1>工作台</h1><p class="subtle">管理研究项目，继续你的可复核 Agent 工作流。</p></div>
+    <button id="logout" class="secondary-button" type="button">退出登录</button>
+  </header>
+  <p id="dashboard-message" class="result-message" aria-live="polite"></p>
+  <section class="panel" aria-labelledby="projects-title">
+    <div class="section-heading"><div><h2 id="projects-title">我的项目</h2><p id="project-count" class="subtle">正在加载项目…</p></div><button id="new-project" type="button">新建项目</button></div>
+    <form id="new-project-form" class="new-project-form hidden">
+      <label>项目名称<input id="new-project-name" required maxlength="512" placeholder="例如：脱敏医学图像分割研究"></label>
+      <div><button type="submit">创建项目</button><button id="cancel-new-project" class="secondary-button" type="button">取消</button></div>
+    </form>
+    <div id="project-list" class="project-list" aria-live="polite"></div>
+    <template id="project-card-template"><article class="project-card"><div><h3 class="project-card-title">—</h3><p class="subtle project-card-meta">—</p></div><div class="project-card-actions"><button class="project-card-rename" type="button">重命名</button><a class="project-card-open" href="#">打开项目</a></div></article></template>
+  </section>
+</main><div id="logout-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="confirm-modal"><h2>退出登录？</h2><p>退出后需要重新登录才能继续使用系统。</p><div class="modal-actions"><button id="logout-cancel" class="secondary-button" type="button">取消</button><button id="logout-confirm" type="button">确认退出</button></div></div></div><script src="/static/js/dashboard.js"></script></body></html>

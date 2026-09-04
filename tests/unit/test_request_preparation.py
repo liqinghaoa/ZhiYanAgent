@@ -58,9 +58,13 @@ def context_snapshot(context: ResearchProjectContext) -> ProjectContextSnapshot:
     )
 
 
-def user_input(*, input_files: list[FileRef] | None = None) -> Ag00UserInput:
+def user_input(
+    *,
+    input_files: list[FileRef] | None = None,
+    user_query: str = "请分析当前研究空白",
+) -> Ag00UserInput:
     return Ag00UserInput(
-        user_query="请分析当前研究空白",
+        user_query=user_query,
         project_id="PRJ-INPUT-IGNORED-0001",
         session_id="SESSION-PREP-0001",
         input_files=input_files or [],
@@ -122,7 +126,7 @@ def test_complete_context_generates_valid_lossless_agent_request_with_fixed_payl
         "research_topic": "脱敏研究主题",
         "research_background": "脱敏研究背景",
         "existing_ideas": [],
-        "focus_questions": [],
+        "focus_questions": ["请分析当前研究空白"],
         "research_constraints": ["仅使用公开脱敏资料"],
         "uploaded_document_refs": [],
         "knowledge_base_scope": [],
@@ -152,6 +156,46 @@ def test_context_version_is_used_and_each_prepared_request_has_fresh_req_and_tra
     assert second.agent_request.base_project_version == 9
     assert first.agent_request.request_id != second.agent_request.request_id
     assert first.agent_request.trace_id != second.agent_request.trace_id
+
+
+def test_user_supplied_public_source_hint_is_preserved_without_claiming_verification() -> None:
+    context = project_context()
+    query = (
+        "请核验《A hybrid CNN-Transformer network integrating multiscale spatially detailed "
+        "features for medical image segmentation》（DOI: 10.1371/journal.pone.0345549；"
+        "https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0345549），并比较方法。"
+    )
+
+    result = prepare_ag01_request(
+        user_input(user_query=query),
+        context,
+        context_snapshot(context),
+        ready_router_decision(),
+    )
+
+    assert result.agent_request is not None
+    request = result.agent_request
+    assert request.payload["focus_questions"] == [query]
+    assert request.context_snapshot["scope"] == "single_public_source_user_input"
+    assert request.context_snapshot["source_title"].startswith("A hybrid CNN-Transformer")
+    assert request.context_snapshot["source_doi"] == "10.1371/journal.pone.0345549"
+    assert request.context_snapshot["source_url"].startswith("https://journals.plos.org/")
+    assert "verified" not in request.context_snapshot
+
+
+def test_request_without_public_source_keeps_original_context_shape() -> None:
+    context = project_context()
+    snapshot = context_snapshot(context)
+
+    result = prepare_ag01_request(
+        user_input(user_query="请比较项目内已确认的两种研究方法"),
+        context,
+        snapshot,
+        ready_router_decision(),
+    )
+
+    assert result.agent_request is not None
+    assert result.agent_request.context_snapshot == snapshot.model_dump(mode="json")
 
 
 def test_router_not_ready_never_constructs_request_or_identifiers() -> None:

@@ -357,6 +357,142 @@ def build_linked_demo_agent_request(
     )
 
 
+def build_project_linked_agent_request(
+    spec: DemoAgentSpec,
+    project_context: ResearchProjectContext,
+    context_snapshot: ProjectContextSnapshot,
+    formal_objects: list[FormalProjectObject],
+    *,
+    session_id: str,
+    user_query: str,
+    requested_language: str = "zh-CN",
+) -> AgentRequest:
+    """Build a normal user-requested AG02--AG04 run from confirmed project objects."""
+    normalized_query = user_query.strip()
+    if not normalized_query:
+        raise ValueError("user_query must not be blank")
+    request = build_linked_demo_agent_request(
+        spec,
+        project_context,
+        context_snapshot,
+        formal_objects,
+        session_id=session_id,
+        requested_language=requested_language,
+    )
+    return request.model_copy(update={"user_query": normalized_query})
+
+
+def build_standalone_ag03_request(
+    *,
+    session_id: str,
+    user_query: str,
+    hypothesis: str | None,
+    experiment_description: str | None,
+    structured_results: list[dict],
+    project_id: str | None = None,
+    base_project_version: int = 1,
+    requested_language: str = "zh-CN",
+) -> AgentRequest:
+    """Build an AG03 request from this run's user-provided results only.
+
+    A synthetic project association keeps the immutable public AgentRequest
+    contract valid for a non-project run. It is never persisted. When the user
+    explicitly selects a target project, its ID/version are used solely to
+    enable the existing pending-update confirmation flow; no project objects
+    are included in this request context.
+    """
+    spec = get_demo_agent_spec("ag03")
+    if spec is None:  # Defensive: AG03 is a fixed local capability.
+        raise ValueError("AG03 is unavailable")
+    token = uuid4().hex[:12].upper()
+    effective_project_id = project_id or f"PRJ-STANDALONE-AG03-{token}"
+    normalized_query = user_query.strip()
+    if not normalized_query:
+        raise ValueError("user_query must not be blank")
+    metric_ids: dict[str, str] = {}
+    projected_results: list[dict] = []
+    for index, row in enumerate(structured_results, start=1):
+        metric_name = str(row["metric_name"]).strip()
+        metric_id = metric_ids.setdefault(metric_name, f"MET-STANDALONE-{len(metric_ids) + 1:03d}")
+        projected_results.append(
+            {
+                "result_id": f"RES-STANDALONE-{token}-{index:03d}",
+                "experiment_id": str(row["experiment_id"]).strip(),
+                "metric_id": metric_id,
+                "metric_name": metric_name,
+                "value": row["value"],
+                "case_id": row.get("case_id") or f"ROW-{index:03d}",
+                "data_source": "user_provided_this_run",
+            }
+        )
+    hypothesis_id = f"HYP-STANDALONE-{token}" if hypothesis else None
+    plan_id = f"PLAN-STANDALONE-{token}"
+    relevant_objects: dict[str, object] = {
+        "user_provided_results": projected_results,
+        "user_provided_experiment_description": experiment_description,
+    }
+    if hypothesis_id is not None:
+        relevant_objects["user_provided_hypothesis"] = {
+            "hypothesis_id": hypothesis_id,
+            "statement": hypothesis,
+        }
+    return AgentRequest(
+        schema_version="1.0.0",
+        request_id=f"REQ-STANDALONE-AG03-{token}",
+        trace_id=f"TRC-STANDALONE-AG03-{token}",
+        project_id=effective_project_id,
+        base_project_version=base_project_version,
+        session_id=session_id,
+        task_type=spec.task_type,
+        user_query=normalized_query,
+        input_files=[],
+        context_snapshot={
+            "scope": "standalone_ag03_user_provided_results",
+            "project_id": effective_project_id,
+            "project_version": base_project_version,
+            "project_stage": spec.project_stage.value,
+            "research_topic": "用户提供的独立结果验证",
+            "research_background_summary": experiment_description,
+            "selected_object_refs": {
+                "research_question_ids": [],
+                "innovation_ids": [],
+                "hypothesis_ids": [hypothesis_id] if hypothesis_id else [],
+                "experiment_plan_ids": [plan_id],
+                "result_ids": [row["result_id"] for row in projected_results],
+            },
+            "relevant_objects": relevant_objects,
+            "known_constraints": [
+                "仅基于用户本次提供的脱敏结构化结果分析",
+                "未提供的统计设计、样本量或比较条件不得补充推断",
+                "证据不足时必须返回partial_success并说明边界",
+                "未选择保存项目时不得生成或保留MemoryUpdate",
+            ],
+            "pending_confirmations": [],
+        },
+        payload={
+            "hypothesis_ids": [hypothesis_id] if hypothesis_id else [],
+            "experiment_plan_id": plan_id,
+            "result_file_refs": [],
+            "structured_results": projected_results,
+            "metric_ids": list(metric_ids.values()),
+            "requested_analyses": [
+                "descriptive_summary",
+                "model_comparison",
+                "ablation_interpretation",
+                "statistical_testing",
+                "hypothesis_validation",
+            ],
+        },
+        requested_output={
+            "language": requested_language,
+            "formats": ["structured_json", "summary_text"],
+            "citation_required": False,
+        },
+        caller={"agent_id": "AG00_Zhiyan_Main", "agent_version": "0.2.0-dev"},
+        created_at=datetime.now(timezone.utc),
+    )
+
+
 def _template_parts(agent_key: str) -> tuple[dict, dict, dict, str]:
     """Keep Gate-proven payload field names and the display templates in one place."""
     if agent_key == "ag01":

@@ -9,8 +9,10 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.routes.health import create_health_router
+from app.api.routes.auth import create_auth_router
 from app.api.routes.projects import create_projects_router
 from app.api.routes.web import create_web_router
+from app.api.routes.chat import create_chat_router
 from app.api.dependencies import (
     Ag01ClientLeaseFactory,
     DemoAgentClientLeaseFactory,
@@ -48,9 +50,13 @@ def create_app(
         demo_agent_client_lease_factory or create_demo_agent_client_lease_factory(active_settings)
     )
     application.state.router = router if router is not None else DeterministicRouter()
+    application.state.auth_required = active_settings.app_env == "release"
+    application.state.settings = active_settings
     application.include_router(create_health_router(active_settings.app_env))
+    application.include_router(create_auth_router())
     application.include_router(create_projects_router())
     application.include_router(create_web_router())
+    application.include_router(create_chat_router())
     application.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
     return application
 

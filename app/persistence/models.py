@@ -29,6 +29,7 @@ class Project(Base):
     )
 
     project_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     project_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     project_name: Mapped[str] = mapped_column(String(512), nullable=False)
     owner_display_name: Mapped[str] = mapped_column(String(512), nullable=False)
@@ -176,3 +177,51 @@ class SessionState(Base):
         DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
     )
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="user")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentTask(Base):
+    """Persistent page-level task record for one user-selected Agent run."""
+
+    __tablename__ = "agent_tasks"
+    __table_args__ = (
+        CheckConstraint("task_id LIKE 'TSK-%' AND length(task_id) > 4", name="ck_agent_tasks_task_id_prefix"),
+        CheckConstraint("status IN ('draft', 'queued', 'running', 'success', 'partial_success', 'need_user_input', 'blocked', 'failed', 'cancelled')", name="ck_agent_tasks_status"),
+        Index("ix_agent_tasks_project_created", "project_id", "created_at"),
+        Index("ix_agent_tasks_user_id", "user_id"),
+    )
+
+    task_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    agent_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    task_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    context_refs_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    source_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)

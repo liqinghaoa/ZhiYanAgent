@@ -18,6 +18,9 @@ EXPECTED_PROJECTMEMORY_TABLES = {
     "pending_updates",
     "agent_traces",
     "session_state",
+    "users",
+    "auth_sessions",
+    "agent_tasks",
 }
 
 

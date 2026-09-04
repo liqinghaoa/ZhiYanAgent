@@ -28,3 +28,9 @@ def generate_trace_id() -> str:
     """Generate a high-entropy TRC identifier without persistence or network access."""
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     return f"TRC-{timestamp}-{token_hex(3).upper()}"
+
+
+def generate_task_id() -> str:
+    """Generate a high-entropy TSK identifier for a persisted workspace task."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"TSK-{timestamp}-{token_hex(3).upper()}"

@@ -1,189 +1,36 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>智研工坊 AG00</title>
-  <link rel="stylesheet" href="/static/css/app.css">
-</head>
-<body>
-  <main class="page-shell">
-    <header>
-      <p class="eyebrow">智研工坊 AG00</p>
-      <h1>项目研究信息</h1>
-      <p class="subtle">建立或恢复项目，补充研究信息，并在资料完整后运行研究洞察。</p>
-    </header>
-
-    <section class="panel" aria-labelledby="session-title">
-      <h2 id="session-title">项目会话</h2>
-      <div class="grid two-columns">
-        <label>会话 ID<input id="session-id" autocomplete="off" placeholder="例如：my-session-001"></label>
-        <label>项目 ID（可选）<input id="project-id" autocomplete="off" placeholder="留空则按会话恢复或新建"></label>
-      </div>
-      <button id="resolve-project" type="button">新建/恢复项目</button>
-    </section>
-
-    <p id="result-message" class="result-message" aria-live="polite"></p>
-
-    <section id="project-panel" class="panel hidden" aria-labelledby="project-title">
-      <h2 id="project-title">当前项目</h2>
-      <dl class="project-metadata">
-        <div><dt>项目 ID</dt><dd id="display-project-id">—</dd></div>
-        <div><dt>项目版本</dt><dd id="display-project-version">—</dd></div>
-        <div><dt>项目阶段</dt><dd id="display-project-stage">—</dd></div>
-        <div><dt>项目状态</dt><dd id="display-project-status">—</dd></div>
-      </dl>
-
-      <form id="profile-form">
-        <h3>研究信息</h3>
-        <label>研究主题<input id="research-topic" name="research_topic" placeholder="尚未填写"></label>
-        <label>研究背景<textarea id="research-background" name="research_background" rows="4" placeholder="尚未填写"></textarea></label>
-        <label>研究目标<textarea id="research-objective" name="research_objective" rows="3" placeholder="尚未填写"></textarea></label>
-        <label>研究约束（每行一项）<textarea id="research-constraints" name="research_constraints" rows="4" placeholder="空行不会提交"></textarea></label>
-        <button type="submit">保存研究信息</button>
-        <button id="load-fixed-demo" class="secondary-button" type="button">填充固定 Demo 项目资料</button>
-      </form>
-      <section class="insight-form" aria-labelledby="insight-title">
-        <h3 id="insight-title">自定义研究洞察（可选）</h3>
-        <label>研究洞察问题<textarea id="research-insight-query" rows="3" placeholder="例如：请梳理当前研究主题的证据、方法比较与可验证创新方向。"></textarea></label>
-        <button id="run-ag01" type="button" disabled>运行研究洞察（AG01）</button>
-        <p id="ag01-call-state" class="subtle" aria-live="polite">请先填写研究主题和研究背景。</p>
-        <div id="active-request" class="active-request hidden" aria-live="polite">
-          <p id="active-request-status">—</p>
-          <button id="cancel-active-request" class="secondary-button" type="button" disabled>取消本次调用</button>
-          <p class="subtle">取消仅停止当前页面等待；服务端工作流可能已经开始。再次提交前请刷新项目回顾和待确认更新。</p>
-        </div>
-      </section>
-      <section class="insight-form" aria-labelledby="demo-agent-title">
-        <h3 id="demo-agent-title">固定 Demo Agent</h3>
-        <p class="subtle">每次点击只提交对应的固定高质量模板；页面不会自动写入正式项目知识。</p>
-        <div class="grid demo-agent-grid">
-          <article class="demo-agent-control">
-            <h4>AG01 研究洞察</h4>
-            <p>输入：单篇开放全文的受控证据、方法比较、研究空白与候选创新模板。</p>
-            <p>展示：可核验证据、来源内方法比较、受限研究空白与待验证候选创新点。</p>
-            <button id="run-ag01-demo" type="button" disabled>运行固定模板（AG01）</button>
-            <p id="ag01-demo-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
-          </article>
-          <article class="demo-agent-control">
-            <h4>AG02 实验设计</h4>
-            <p>输入：已确认研究问题、脱敏数据条件、基线、资源与复现约束。</p>
-            <p>展示：假设、实验方案、评价指标、统计计划。</p>
-            <button id="run-ag02" type="button" disabled>运行固定模板（AG02）</button>
-            <p id="ag02-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
-          </article>
-          <article class="demo-agent-control">
-            <h4>AG03 结果验证</h4>
-            <p>输入：已确认假设、实验方案、指标与结构化演示结果。</p>
-            <p>展示：结果解读、对比/消融、统计判断、假设支持度。</p>
-            <button id="run-ag03" type="button" disabled>运行固定模板（AG03）</button>
-            <p id="ag03-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
-          </article>
-          <article class="demo-agent-control">
-            <h4>AG04 学术产出</h4>
-            <p>输入：用户确认的研究洞察与已验证的固定 Demo 结论。</p>
-            <p>展示：论文提纲、章节草稿、图表说明、引用核查。</p>
-            <button id="run-ag04" type="button" disabled>运行固定模板（AG04）</button>
-            <p id="ag04-call-state" class="subtle" aria-live="polite">请先新建或恢复项目。</p>
-          </article>
-        </div>
-      </section>
-    </section>
-
-    <section id="review-panel" class="panel hidden" aria-labelledby="review-title">
-      <h2 id="review-title">项目回顾</h2>
-      <dl class="project-metadata">
-        <div><dt>当前版本</dt><dd id="review-version">—</dd></div>
-        <div><dt>正式对象数</dt><dd id="review-formal-count">—</dd></div>
-        <div><dt>待确认更新数</dt><dd id="review-pending-count">—</dd></div>
-        <div><dt>最新 VersionRecord</dt><dd id="review-latest-version">暂无</dd></div>
-        <div><dt>正式对象分布</dt><dd id="review-collection-counts">暂无</dd></div>
-        <div><dt>确认状态分布</dt><dd id="review-confirmation-counts">暂无</dd></div>
-      </dl>
-    </section>
-
-    <section id="insight-result-panel" class="panel hidden" aria-labelledby="insight-result-title">
-      <h2 id="insight-result-title">研究洞察结果</h2>
-      <p id="insight-result-status" class="result-message" aria-live="polite">—</p>
-      <p id="insight-summary" class="summary-text"></p>
-      <h3>本次调用状态</h3>
-      <dl id="insight-execution-summary" class="project-metadata execution-summary">
-        <div><dt>请求状态</dt><dd data-execution="call-state">—</dd></div>
-        <div><dt>响应状态</dt><dd data-execution="response-status">—</dd></div>
-        <div><dt>HTTP 状态</dt><dd data-execution="http-status">—</dd></div>
-        <div><dt>一致性校验</dt><dd data-execution="correlation">—</dd></div>
-        <div><dt>处理耗时</dt><dd data-execution="elapsed">—</dd></div>
-        <div><dt>调用记录</dt><dd data-execution="trace">—</dd></div>
-      </dl>
-      <dl class="project-metadata">
-        <div><dt>产物数</dt><dd id="insight-artifact-count">0</dd></div>
-        <div><dt>证据数</dt><dd id="insight-evidence-count">0</dd></div>
-        <div><dt>建议数</dt><dd id="insight-memory-update-count">0</dd></div>
-        <div><dt>新增待确认项</dt><dd id="insight-new-pending-count">0</dd></div>
-      </dl>
-      <h3>Warnings</h3>
-      <ul id="insight-warnings" class="safe-list"><li>暂无</li></ul>
-      <h3>错误与补充信息</h3>
-      <ul id="insight-errors" class="safe-list"><li>暂无</li></ul>
-      <h3>主要产出</h3>
-      <div id="insight-artifacts" class="demo-artifacts"></div>
-      <h3>可核验公开证据</h3>
-      <div id="insight-evidence" class="demo-evidence"></div>
-      <p id="ai-generated-notice" class="notice">本内容由AI辅助生成，仅供科研参考，需由研究人员结合原始文献、实验数据和专业判断进行复核。</p>
-    </section>
-
-    <section id="demo-results-panel" class="panel hidden" aria-labelledby="demo-results-title">
-      <h2 id="demo-results-title">固定 Demo Agent 结果</h2>
-      <p class="subtle">结果来自本次显式调用；任何建议均须在下方“待确认更新”中由用户确认后才能写入正式项目知识。</p>
-      <div id="demo-agent-results" class="grid"></div>
-      <template id="demo-agent-result-template">
-        <article class="demo-agent-result">
-          <h3 class="demo-result-title">—</h3>
-          <p class="demo-result-status result-message">—</p>
-          <p class="demo-execution-mode subtle"></p>
-          <p class="demo-failure-category subtle"></p>
-          <p class="demo-result-summary summary-text"></p>
-          <h4>本次调用状态</h4>
-          <dl class="project-metadata execution-summary demo-execution-summary">
-            <div><dt>请求状态</dt><dd data-execution="call-state">—</dd></div>
-            <div><dt>响应状态</dt><dd data-execution="response-status">—</dd></div>
-            <div><dt>HTTP 状态</dt><dd data-execution="http-status">—</dd></div>
-            <div><dt>一致性校验</dt><dd data-execution="correlation">—</dd></div>
-            <div><dt>处理耗时</dt><dd data-execution="elapsed">—</dd></div>
-            <div><dt>调用记录</dt><dd data-execution="trace">—</dd></div>
-          </dl>
-          <dl class="project-metadata">
-            <div><dt>产物数</dt><dd class="demo-artifact-count">0</dd></div>
-            <div><dt>证据数</dt><dd class="demo-evidence-count">0</dd></div>
-            <div><dt>建议数</dt><dd class="demo-memory-update-count">0</dd></div>
-            <div><dt>新增待确认项</dt><dd class="demo-pending-count">0</dd></div>
-          </dl>
-          <h4>主要产出</h4>
-          <div class="demo-artifacts"></div>
-          <h4>可核验公开证据</h4>
-          <div class="demo-evidence"></div>
-          <h4>引用核验</h4>
-          <p class="demo-citation-audit audit-status">未返回引用核验产物；不得视为已核验。</p>
-          <h4>Warnings</h4>
-          <ul class="demo-warnings safe-list"><li>暂无</li></ul>
-          <h4>错误与补充信息</h4>
-          <ul class="demo-errors safe-list"><li>暂无</li></ul>
-        </article>
-      </template>
-    </section>
-
-    <section id="pending-updates-panel" class="panel hidden" aria-labelledby="pending-updates-title">
-      <h2 id="pending-updates-title">待确认更新</h2>
-      <p id="pending-updates-count" class="subtle">当前无待确认更新。</p>
-      <ul id="pending-updates-list" class="safe-list"><li>暂无</li></ul>
-      <template id="pending-update-actions-template">
-        <div class="pending-update-actions">
-          <button class="pending-confirm" type="button">确认写入</button>
-          <button class="pending-reject secondary-button" type="button">拒绝</button>
-        </div>
-      </template>
-    </section>
-  </main>
-  <script src="/static/js/app.js"></script>
-</body>
-</html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>智研工坊</title><link rel="stylesheet" href="/static/css/app.css"></head>
+<body class="chatgpt-body">
+<main id="app-shell" class="app-shell">
+<aside id="app-sidebar" class="app-sidebar" aria-label="对话导航">
+  <div class="sidebar-top"><div class="brand-mark">智</div><span>智研工坊</span><button id="sidebar-toggle" class="icon-button" type="button" aria-label="收起侧栏">‹</button></div>
+  <button id="new-chat" class="new-chat-button" type="button">＋ 新建 Chat</button><button id="new-project-link" class="sidebar-action" type="button">＋ 新建项目</button>
+  <nav class="conversation-nav"><p class="nav-label">我的项目</p><div id="project-conversations" class="conversation-groups"><p class="sidebar-empty">加载项目中…</p></div><p class="nav-label nonproject-label">非项目对话</p><div id="nonproject-conversations" class="conversation-list"></div></nav>
+  <div class="sidebar-footer"><button id="logout" type="button" class="sidebar-link-button">退出登录</button></div>
+</aside>
+<section class="chat-column">
+  <header class="chat-header"><div><h1 id="chat-title">新对话</h1><p id="chat-project" class="chat-subtitle">非项目对话</p></div><div class="chat-header-actions"><button id="project-info-trigger" class="header-button hidden" type="button">项目资料</button><span id="chat-agent" class="agent-pill">AG01 · 研究洞察</span><button id="memory-trigger" class="header-button" type="button">ProjectMemory</button><button id="chat-more" class="icon-button" type="button" aria-label="更多">⋯</button></div></header>
+  <div id="result-message" class="toast-message" aria-live="polite"></div>
+  <section id="chat-messages" class="chat-messages" aria-live="polite"><div id="chat-welcome" class="chat-welcome"><div class="welcome-icon">✦</div><h2>今天想从哪一步开始？</h2><p>选择一个 Agent，用自然语言描述你的研究任务。你可以单独使用任意 Agent，也可以将结果转交给下一个 Agent。</p><div class="starter-grid"><button type="button" data-agent="ag01" data-starter="帮我梳理这个研究方向的关键问题和研究空白。">研究洞察</button><button type="button" data-agent="ag02" data-starter="请根据我的研究问题设计一套可复现实验方案。">实验设计</button><button type="button" data-agent="ag03" data-starter="请解读这组实验结果并判断假设是否得到支持。">结果验证</button><button type="button" data-agent="ag04" data-starter="请把已确认的研究结论整理成论文提纲。">学术产出</button></div></div></section>
+  <form id="chat-composer" class="chat-composer"><section id="standalone-ag03-panel" class="standalone-ag03-panel hidden" aria-label="AG03 独立结果验证输入"><div class="standalone-ag03-heading"><strong>AG03 独立结果验证</strong><span>仅使用本次填写的数据</span></div><label>实验或比较说明（选填）<textarea id="standalone-ag03-description" rows="2" maxlength="8000" placeholder="例如：相同测试集上比较基线与改进模型"></textarea></label><label>待验证假设（选填）<input id="standalone-ag03-hypothesis" maxlength="4000" placeholder="例如：改进模型的 Dice 高于基线"></label><label>结构化结果 <em>*</em><textarea id="standalone-ag03-results" rows="6" spellcheck="false" placeholder='[{"experiment_id":"baseline","metric_name":"dice_score","value":0.72,"case_id":"case-01"}]'></textarea></label><label class="standalone-ag03-save"><input id="standalone-ag03-save-toggle" type="checkbox">将本次返回建议暂存到项目</label><select id="standalone-ag03-project" disabled aria-label="选择保存目标项目"><option value="">先勾选保存到项目</option></select><p class="standalone-ag03-note">未勾选时，不创建 ProjectMemory、待确认建议或服务端 Trace。</p></section><div id="composer-context-chips" class="composer-context-chips"></div><textarea id="chat-input" rows="1" placeholder="发送消息…（Enter 发送，Shift+Enter 换行）"></textarea><div class="composer-toolbar"><div class="toolbar-left"><button id="agent-picker" class="toolbar-button" type="button">AG01 · 研究洞察 ▾</button><button id="attach-button" class="toolbar-button" type="button">＋ 附件</button><button id="memory-button" class="toolbar-button" type="button">▣ 资料</button><input id="attachment-input" type="file" multiple hidden></div><button id="send-message" class="send-button" type="submit" aria-label="发送"><span id="send-icon" class="send-icon">↑</span><span id="send-spinner" class="send-spinner hidden" aria-hidden="true"></span></button></div><div id="agent-menu" class="agent-menu hidden"><button type="button" data-agent="ag01">AG01 · 研究洞察</button><button type="button" data-agent="ag02">AG02 · 实验设计</button><button type="button" data-agent="ag03">AG03 · 结果验证</button><button type="button" data-agent="ag04">AG04 · 学术产出</button></div></form>
+</section>
+<aside id="memory-sidebar" class="memory-drawer" aria-label="ProjectMemory 资料选择" aria-hidden="true"><div class="drawer-header"><div><h2>ProjectMemory</h2><p>选择要应用到本条消息的已确认资料。</p></div><button id="memory-close" class="icon-button" type="button" aria-label="关闭">×</button></div><div class="memory-tabs"><button class="memory-tab active" type="button">项目资料</button><button class="memory-tab" type="button">已确认知识</button><button class="memory-tab" type="button">历史版本</button></div><div id="memory-items" class="memory-items"><p class="empty-state">选择项目后显示资料。</p></div><div id="pending-review-visible" class="pending-review-visible"><div class="pending-review-heading"><h3>待确认建议</h3><span id="pending-selection-count">未选择</span></div><div id="pending-review-list"><p class="empty-state">当前没有待确认建议。</p></div><button id="confirm-selected-pending" class="confirm-selected-pending" type="button" disabled>确认选中建议</button></div><div class="drawer-footer"><p class="memory-note">仅已确认对象可作为上下文；AI 草稿和待确认更新不会自动加入。</p><div class="drawer-actions"><button id="memory-cancel" class="secondary-button" type="button">取消</button><button id="memory-apply" type="button">应用到本条消息</button></div></div></aside><div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+</main>
+<div id="project-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="project-profile-title"><div class="profile-modal"><div class="profile-modal-header"><div><h2 id="project-profile-title">项目资料</h2><p id="project-profile-subtitle">填写后可作为 Agent 的项目背景。</p></div><button id="project-profile-close" class="icon-button" type="button" aria-label="关闭">×</button></div><form id="project-profile-visible-form" class="profile-form-visible" autocomplete="off"><label><span>研究主题 <em class="required-mark">*</em></span><input id="project-profile-topic" required autocomplete="off" placeholder="例如：医学图像分割中的 CNN-Transformer 混合方法"></label><label><span>研究背景 <em class="required-mark">*</em></span><textarea id="project-profile-background" required autocomplete="off" rows="4" placeholder="描述研究背景、现有问题和已知证据"></textarea></label><label><span>研究目标 <small class="optional-mark">（选填）</small></span><textarea id="project-profile-objective" autocomplete="off" rows="3" placeholder="希望通过本项目回答什么问题"></textarea></label><label><span>研究约束 <small class="optional-mark">（选填）</small></span><textarea id="project-profile-constraints" autocomplete="off" rows="3" placeholder="每行一项，例如：关键比较需可复现"></textarea></label><div class="modal-actions"><button id="project-profile-cancel" class="secondary-button" type="button">取消</button><button id="project-profile-save" type="submit">保存项目资料</button></div></form></div></div>
+<div id="new-project-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-project-title"><div class="profile-modal new-project-modal"><div class="profile-modal-header"><div><h2 id="new-project-title">新建项目</h2><p>创建后即可在当前主页填写项目资料并开始对话。</p></div><button id="new-project-close" class="icon-button" type="button" aria-label="关闭">×</button></div><form id="new-project-form" class="profile-form-visible" autocomplete="off"><label><span>项目名称 <em class="required-mark">*</em></span><input id="new-project-name" required maxlength="512" autocomplete="off" placeholder="例如：医学图像分割研究"></label><div class="modal-actions"><button id="new-project-cancel" class="secondary-button" type="button">取消</button><button id="new-project-create" type="submit">创建项目</button></div></form></div></div>
+<div id="logout-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logout-title"><div class="confirm-modal"><h2 id="logout-title">退出登录？</h2><p>退出后需要重新登录才能继续使用系统。</p><div class="modal-actions"><button id="logout-cancel" class="secondary-button" type="button">取消</button><button id="logout-confirm" type="button">确认退出</button></div></div></div>
+<section class="legacy-compat" aria-hidden="true">
+<span>取消本次调用 请求状态 引用核验 填充固定 Demo 项目资料</span>
+<div class="project-nav"></div><div class="workspace-layout"></div>
+<div id="project-session-panel"><input id="session-id" value="web-chat"><input id="project-id"><button id="resolve-project" type="button">恢复</button></div>
+<section id="project-panel" class="hidden"><span id="page-project-name"></span><span id="page-project-subtitle"></span><span id="display-project-id"></span><span id="display-project-version"></span><span id="display-project-stage"></span><span id="display-project-status"></span><input id="research-topic"><textarea id="research-background"></textarea><textarea id="research-objective"></textarea><textarea id="research-constraints"></textarea><form id="profile-form"></form><button id="load-fixed-demo" type="button"></button></section>
+<div id="task-composer"><select id="agent-selector"><option value="ag01">AG01</option><option value="ag02">AG02</option><option value="ag03">AG03</option><option value="ag04">AG04</option></select><textarea id="task-prompt"></textarea><span id="selected-context-count">0 项</span><button id="scroll-to-memory" type="button"></button><button id="run-selected-agent" type="button"></button><p id="composer-help"></p></div>
+<textarea id="research-insight-query"></textarea><button id="run-ag01" type="button"></button><p id="ag01-call-state"></p><div id="active-request"><span id="active-request-status"></span><button id="cancel-active-request" type="button"></button></div><div id="task-list"></div><div id="task-timeline"></div><div id="review-panel"><span id="review-version"></span><span id="review-formal-count"></span><span id="review-pending-count"></span><span id="review-latest-version"></span><span id="review-collection-counts"></span><span id="review-confirmation-counts"></span></div>
+<section id="insight-result-panel"><span id="insight-result-status"></span><span id="insight-summary"></span><span id="insight-artifact-count"></span><span id="insight-evidence-count"></span><span id="insight-memory-update-count"></span><span id="insight-new-pending-count"></span><ul id="insight-warnings"></ul><ul id="insight-errors"></ul><div id="insight-artifacts"></div><div id="insight-evidence"></div><dl id="insight-execution-summary"><dd data-execution="call-state"></dd><dd data-execution="response-status"></dd><dd data-execution="http-status"></dd><dd data-execution="correlation"></dd><dd data-execution="elapsed"></dd><dd data-execution="trace"></dd></dl><p id="ai-generated-notice"></p></section>
+<section id="demo-results-panel"><div id="demo-agent-results"></div><template id="demo-agent-result-template"><article><h3 class="demo-result-title"></h3><p class="demo-result-status"></p><p class="demo-execution-mode"></p><p class="demo-failure-category"></p><p class="demo-result-summary"></p><dl class="demo-execution-summary"><dd data-execution="call-state"></dd><dd data-execution="response-status"></dd><dd data-execution="http-status"></dd><dd data-execution="correlation"></dd><dd data-execution="elapsed"></dd><dd data-execution="trace"></dd></dl><span class="demo-artifact-count"></span><span class="demo-evidence-count"></span><span class="demo-memory-update-count"></span><span class="demo-pending-count"></span><div class="demo-artifacts"></div><div class="demo-evidence"></div><p class="demo-citation-audit"></p><ul class="demo-warnings"></ul><ul class="demo-errors"></ul></article></template></section>
+<section id="pending-updates-panel"><h2>待确认更新</h2><span id="pending-updates-count"></span><ul id="pending-updates-list"></ul><template id="pending-update-actions-template"><div><button class="pending-confirm" type="button">确认写入</button><button class="pending-reject secondary-button" type="button">拒绝</button></div></template></section>
+<button id="new-task-button" type="button"></button><button id="run-ag01-demo" type="button"></button><button id="run-ag02" type="button"></button><button id="run-ag03" type="button"></button><button id="run-ag04" type="button"></button><span id="ag01-demo-call-state"></span><span id="ag02-call-state"></span><span id="ag03-call-state"></span><span id="ag04-call-state"></span><div id="context-selection"></div>
+</section>
+<script src="/static/js/app.js"></script>
+</body></html>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 
 from app.core.ids import generate_request_id, generate_trace_id
 from app.schemas.ag01 import (
@@ -59,12 +60,19 @@ def prepare_ag01_request(
         research_topic=project_context.research_topic,
         research_background=project_context.research_background,
         existing_ideas=[],
-        focus_questions=[],
+        focus_questions=[user_input.user_query],
         research_constraints=project_context.research_constraints,
         uploaded_document_refs=allowed_files,
     )
     if not payload.requested_tasks:
         return _missing_required_field(router_decision, "payload.requested_tasks")
+
+    snapshot_payload = context_snapshot.model_dump(mode="json")
+    source_hint = _single_public_source_hint(user_input.user_query)
+    if source_hint:
+        # AgentRequest.context_snapshot is the public extensible transport
+        # object. These are user-provided hints, not verified EvidenceItems.
+        snapshot_payload.update(source_hint)
 
     agent_request = AgentRequest(
         schema_version="1.0.0",
@@ -76,7 +84,7 @@ def prepare_ag01_request(
         task_type=TaskType.RESEARCH_INSIGHT,
         user_query=user_input.user_query,
         input_files=allowed_files,
-        context_snapshot=context_snapshot.model_dump(mode="json"),
+        context_snapshot=snapshot_payload,
         payload=payload.model_dump(mode="json"),
         requested_output=RequestedOutput(
             language=user_input.requested_language,
@@ -149,3 +157,25 @@ def _blocked_sensitive_file(router_decision: RouterDecision) -> Ag01RequestPrepa
 def _has_text(value: str | None) -> bool:
     """Treat absent and whitespace-only persisted context as unavailable without inferring content."""
     return value is not None and bool(value.strip())
+
+
+_DOI_PATTERN = re.compile(r"\b10\.\d{4,9}/[-._;()/:A-Z0-9]+", re.IGNORECASE)
+_URL_PATTERN = re.compile(r"https?://[^\s<>\]\[）)】]+", re.IGNORECASE)
+_TITLE_PATTERN = re.compile(r"《([^》]{1,500})》")
+
+
+def _single_public_source_hint(user_query: str) -> dict[str, str]:
+    """Extract one transparent source hint without claiming it is verified."""
+    doi_match = _DOI_PATTERN.search(user_query)
+    url_match = _URL_PATTERN.search(user_query)
+    title_match = _TITLE_PATTERN.search(user_query)
+    if not doi_match and not url_match:
+        return {}
+    hint: dict[str, str] = {"scope": "single_public_source_user_input"}
+    if title_match:
+        hint["source_title"] = title_match.group(1).strip()
+    if doi_match:
+        hint["source_doi"] = doi_match.group(0).rstrip(".,;，；。")
+    if url_match:
+        hint["source_url"] = url_match.group(0).rstrip(".,;，；。")
+    return hint

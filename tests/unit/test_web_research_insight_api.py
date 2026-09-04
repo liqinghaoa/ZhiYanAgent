@@ -301,9 +301,11 @@ def test_partial_success_persists_trace_and_pending_update_without_object_or_ver
         display = pending.json()["pending_updates"]
         assert len(display) == 1
         assert set(display[0]) == {
-            "update_id", "target_collection", "reason", "source_agent", "created_at", "confirmation_status"
+            "update_id", "target_collection", "target_object_id", "display_label", "display_summary",
+            "reason", "source_agent", "created_at", "confirmation_status"
         }
         assert "new_value" not in json.dumps(display[0])
+        assert display[0]["display_label"]
     finally:
         engine.dispose()
 
@@ -417,7 +419,7 @@ def test_ag02_demo_links_to_confirmed_ag01_object_when_project_has_upstream_memo
         confirmed_project_version = confirmed.json()["project_version"]
         ag02 = client.post(
             f"/api/projects/{project['project_id']}/demo-agents/ag02",
-            json={"session_id": "linked-pipeline-session", "requested_language": "zh-CN"},
+            json={"session_id": "linked-pipeline-session", "requested_language": "zh-CN", "context_refs": [candidate.memory_update.target_object_id]},
         )
         assert ag02.status_code == 200
         assert ag02.json()["execution_mode"] == "project_linked"
@@ -431,6 +433,284 @@ def test_ag02_demo_links_to_confirmed_ag01_object_when_project_has_upstream_memo
         assert linked_request.context_snapshot["relevant_objects"]["candidate_innovations"][0]["confirmation_status"] == (
             "user_confirmed"
         )
+    finally:
+        engine.dispose()
+
+
+def test_normal_ag02_run_uses_real_user_query_and_only_stages_updates(tmp_path: Path) -> None:
+    ag01_client = OfflineClient(response=demo_response("AG01_ResearchInsight", TaskType.RESEARCH_INSIGHT))
+    ag02_response = demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN)
+    ag02_update = ag02_response.memory_updates[0].model_copy(
+        update={
+            "update_id": "UPD-AG02-NORMAL-0001",
+            "target_collection": "hypotheses",
+            "target_object_id": "HYP-AG02-NORMAL-0001",
+            "new_value": {
+                "hypothesis_id": "HYP-AG02-NORMAL-0001",
+                "statement": "待用户确认的脱敏实验假设",
+                "content_nature": "agent_suggestion",
+                "object_status": "proposed",
+                "confirmation_status": "pending_user",
+                "created_at": "2026-07-11T10:00:00+00:00",
+            },
+            "source_agent": "AG02_ExperimentDesign",
+        }
+    )
+    ag02_client = OfflineClient(
+        response=ag02_response.model_copy(update={"memory_updates": [ag02_update]})
+    )
+    client, engine, session_factory = build_client(tmp_path, ag01_client, demo_client=ag01_client)
+    client.app.state.demo_agent_client_lease_factory = lambda spec: (
+        ag02_client if spec.key == "ag02" else ag01_client,
+        None,
+    )
+    try:
+        project = create_project(client, session_id="normal-ag02-session")
+        seeded = client.post(
+            f"/api/projects/{project['project_id']}/demo-agents/ag01",
+            json={"session_id": "normal-ag02-session", "requested_language": "zh-CN"},
+        )
+        assert seeded.status_code == 200
+        with session_factory() as session:
+            repository = projects_module.ProjectMemoryRepository(session)
+            candidate = next(
+                item
+                for item in repository.list_pending_updates(project["project_id"])
+                if item.memory_update.target_collection == "candidate_innovations"
+            )
+        confirmed = client.post(
+            f"/api/projects/{project['project_id']}/pending-updates/{candidate.update_id}/confirm",
+            json={},
+        )
+        assert confirmed.status_code == 200
+        query = "请围绕已确认创新点设计包含假设、评价指标和统计计划的实验。"
+
+        response = client.post(
+            f"/api/projects/{project['project_id']}/agent-runs/ag02",
+            json={
+                "session_id": "normal-ag02-session",
+                "user_query": query,
+                "requested_language": "zh-CN",
+                "context_refs": [candidate.memory_update.target_object_id],
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["execution_mode"] == "project_linked"
+        assert payload["user_query"] == query
+        assert payload["call_state"] == "success"
+        assert payload["new_pending_count"] == 1
+        assert ag02_client.calls == 1
+        assert ag02_client.requests[0].user_query == query
+        with session_factory() as session:
+            repository = projects_module.ProjectMemoryRepository(session)
+            current_pending = repository.list_pending_updates(project["project_id"])
+            assert len(current_pending) == 1
+            assert current_pending[0].memory_update.target_object_id == "HYP-AG02-NORMAL-0001"
+            formal_objects = session.scalar(
+                select(func.count()).select_from(ProjectObject).where(
+                    ProjectObject.object_collection != "version_history"
+                )
+            )
+            assert formal_objects == 1
+            assert session.get(Project, project["project_id"]).project_version == confirmed.json()["project_version"]  # type: ignore[union-attr]
+    finally:
+        engine.dispose()
+
+
+def test_standalone_ag03_uses_only_this_run_results_and_never_writes_by_default(tmp_path: Path) -> None:
+    ag01_client = OfflineClient(response=response_with_memory_update())
+    ag03_client = OfflineClient(response=demo_response("AG03_ResultValidation", TaskType.RESULT_VALIDATION))
+    client, engine, session_factory = build_client(tmp_path, ag01_client, demo_client=ag03_client)
+    try:
+        response = client.post(
+            "/api/projects/standalone-agent-runs/ag03",
+            json={
+                "session_id": "standalone-ag03-test",
+                "user_query": "请比较模型结果并说明统计边界。",
+                "hypothesis": "改进模型优于基线",
+                "experiment_description": "同一测试集上的方法比较",
+                "structured_results": [
+                    {
+                        "experiment_id": "baseline",
+                        "metric_name": "dice_score",
+                        "value": 0.72,
+                        "case_id": "case-01",
+                    },
+                    {
+                        "experiment_id": "enhanced",
+                        "metric_name": "dice_score",
+                        "value": 0.79,
+                        "case_id": "case-01",
+                    },
+                ],
+                "save_to_project": False,
+                "target_project_id": None,
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["execution_mode"] == "standalone_result_validation"
+        assert payload["save_to_project"] is False
+        assert payload["trace_persisted"] is False
+        assert payload["new_pending_count"] == 0
+        assert payload["memory_update_count"] == 0
+        assert ag03_client.calls == 1
+        request = ag03_client.requests[0]
+        assert request.task_type is TaskType.RESULT_VALIDATION
+        assert request.project_id.startswith("PRJ-STANDALONE-AG03-")
+        assert request.context_snapshot["scope"] == "standalone_ag03_user_provided_results"
+        assert set(request.context_snapshot["relevant_objects"]) == {
+            "user_provided_results",
+            "user_provided_experiment_description",
+            "user_provided_hypothesis",
+        }
+        assert request.context_snapshot["relevant_objects"]["user_provided_results"][0]["value"] == 0.72
+        assert "results" not in request.context_snapshot["relevant_objects"]
+        with session_factory() as session:
+            assert count(session, AgentTrace) == 0
+            assert count(session, PendingUpdate) == 0
+            assert count(session, ProjectObject) == 0
+    finally:
+        engine.dispose()
+
+
+def test_standalone_ag03_only_stages_updates_after_explicit_project_save_choice(tmp_path: Path) -> None:
+    ag01_client = OfflineClient(response=response_with_memory_update())
+    ag03_response = demo_response("AG03_ResultValidation", TaskType.RESULT_VALIDATION)
+    ag03_update = ag03_response.memory_updates[0].model_copy(
+        update={
+            "update_id": "UPD-AG03-STANDALONE-001",
+            "target_collection": "conclusions",
+            "target_object_id": "CON-AG03-STANDALONE-001",
+            "new_value": {
+                "conclusion_id": "CON-AG03-STANDALONE-001",
+                "statement": "独立结果验证生成的待确认结论。",
+                "content_nature": "agent_suggestion",
+                "object_status": "proposed",
+                "confirmation_status": "pending_user",
+                "created_at": "2026-09-04T00:00:00+00:00",
+            },
+            "source_agent": "AG03_ResultValidation",
+        }
+    )
+    ag03_client = OfflineClient(response=ag03_response.model_copy(update={"memory_updates": [ag03_update]}))
+    client, engine, session_factory = build_client(tmp_path, ag01_client, demo_client=ag03_client)
+    try:
+        project = create_project(client, session_id="standalone-ag03-save")
+        response = client.post(
+            "/api/projects/standalone-agent-runs/ag03",
+            json={
+                "session_id": "standalone-ag03-save",
+                "user_query": "请解读用户本次提供的脱敏结果。",
+                "hypothesis": None,
+                "experiment_description": "用户提供的独立验证数据",
+                "structured_results": [
+                    {"experiment_id": "baseline", "metric_name": "dice_score", "value": 0.72},
+                    {"experiment_id": "enhanced", "metric_name": "dice_score", "value": 0.79},
+                ],
+                "save_to_project": True,
+                "target_project_id": project["project_id"],
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["execution_mode"] == "standalone_result_validation"
+        assert payload["save_to_project"] is True
+        assert payload["trace_persisted"] is True
+        assert payload["new_pending_count"] == 1
+        assert payload["memory_update_count"] == 1
+        assert ag03_client.calls == 1
+        request = ag03_client.requests[0]
+        assert request.project_id == project["project_id"]
+        assert request.base_project_version == project["project_version"]
+        assert set(request.context_snapshot["relevant_objects"]) == {
+            "user_provided_results",
+            "user_provided_experiment_description",
+        }
+        with session_factory() as session:
+            assert count(session, AgentTrace) == 1
+            assert count(session, PendingUpdate) == 1
+            assert count(session, ProjectObject) == 0
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "session_id": "standalone-invalid-save",
+            "user_query": "请验证结果。",
+            "structured_results": [{"experiment_id": "baseline", "metric_name": "dice", "value": 0.7}],
+            "save_to_project": True,
+        },
+        {
+            "session_id": "standalone-invalid-result",
+            "user_query": "请验证结果。",
+            "structured_results": [{"experiment_id": "baseline", "metric_name": "dice", "value": "NaN"}],
+            "save_to_project": False,
+        },
+    ],
+)
+def test_standalone_ag03_rejects_invalid_input_before_invocation(tmp_path: Path, body: dict) -> None:
+    offline_client = OfflineClient(response=demo_response("AG03_ResultValidation", TaskType.RESULT_VALIDATION))
+    client, engine, session_factory = build_client(tmp_path, offline_client, demo_client=offline_client)
+    try:
+        response = client.post("/api/projects/standalone-agent-runs/ag03", json=body)
+
+        assert response.status_code == 422
+        assert offline_client.calls == 0
+        with session_factory() as session:
+            assert count(session, AgentTrace) == 0
+            assert count(session, PendingUpdate) == 0
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("agent_key", ["ag03", "ag04"])
+def test_normal_later_agent_run_blocks_without_prerequisites_and_does_not_write(
+    tmp_path: Path,
+    agent_key: str,
+) -> None:
+    downstream = OfflineClient(
+        response=demo_response(
+            "AG03_ResultValidation" if agent_key == "ag03" else "AG04_AcademicOutput",
+            TaskType.RESULT_VALIDATION if agent_key == "ag03" else TaskType.ACADEMIC_OUTPUT,
+        )
+    )
+    client, engine, session_factory = build_client(tmp_path, downstream, demo_client=downstream)
+    try:
+        project = create_project(client, session_id=f"normal-{agent_key}-blocked")
+        with session_factory() as session:
+            trace_count_before = count(session, AgentTrace)
+            pending_count_before = count(session, PendingUpdate)
+
+        response = client.post(
+            f"/api/projects/{project['project_id']}/agent-runs/{agent_key}",
+            json={
+                "session_id": f"normal-{agent_key}-blocked",
+                "user_query": "请执行当前阶段的专业任务。",
+                "requested_language": "zh-CN",
+                "context_refs": [],
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["execution_mode"] == "project_linked"
+        assert payload["call_state"] == "blocked"
+        assert payload["response_status"] == "blocked"
+        assert payload["trace_persisted"] is False
+        assert payload["new_pending_count"] == 0
+        assert downstream.calls == 0
+        with session_factory() as session:
+            assert count(session, AgentTrace) == trace_count_before
+            assert count(session, PendingUpdate) == pending_count_before
+            assert count(session, ProjectObject) == 0
     finally:
         engine.dispose()
 
