@@ -34,3 +34,21 @@ def generate_task_id() -> str:
     """Generate a high-entropy TSK identifier for a persisted workspace task."""
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     return f"TSK-{timestamp}-{token_hex(3).upper()}"
+
+
+def generate_chat_id() -> str:
+    """Generate a high-entropy CHT identifier for a persistent conversation."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"CHT-{timestamp}-{token_hex(4).upper()}"
+
+
+def generate_message_id() -> str:
+    """Generate a high-entropy MSG identifier for a persistent chat message."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"MSG-{timestamp}-{token_hex(4).upper()}"
+
+
+def generate_run_id() -> str:
+    """Generate a high-entropy RUN identifier for one Agent or Spark execution."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"RUN-{timestamp}-{token_hex(4).upper()}"

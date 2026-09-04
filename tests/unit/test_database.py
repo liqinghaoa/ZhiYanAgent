@@ -21,6 +21,9 @@ EXPECTED_PROJECTMEMORY_TABLES = {
     "users",
     "auth_sessions",
     "agent_tasks",
+    "chats",
+    "chat_messages",
+    "agent_runs",
 }
 
 

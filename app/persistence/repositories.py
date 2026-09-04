@@ -11,8 +11,26 @@ from typing import Any, Sequence
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.ids import generate_project_id, generate_task_id, generate_version_record_id
-from app.persistence.models import AgentTask, AgentTrace, PendingUpdate, Project, ProjectObject, SessionState, utc_now
+from app.core.ids import (
+    generate_chat_id,
+    generate_message_id,
+    generate_project_id,
+    generate_run_id,
+    generate_task_id,
+    generate_version_record_id,
+)
+from app.persistence.models import (
+    AgentRun,
+    AgentTask,
+    AgentTrace,
+    Chat,
+    ChatMessage,
+    PendingUpdate,
+    Project,
+    ProjectObject,
+    SessionState,
+    utc_now,
+)
 from app.schemas.agent import AgentRequest, AgentResponse
 from app.schemas.common import ErrorItem, MemoryUpdate
 from app.schemas.enums import ProjectStage
@@ -194,6 +212,60 @@ class WorkspaceTask:
     status: str
     result_summary: str | None
     result: dict[str, Any] | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class ChatRecord:
+    """Detached persistent Chat projection shared by project and non-project UI."""
+
+    chat_id: str
+    owner_user_id: int
+    project_id: str | None
+    agent_key: str
+    title: str
+    status: str
+    legacy_task_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class ChatMessageRecord:
+    """Detached safe transcript item."""
+
+    message_id: str
+    chat_id: str
+    sequence_no: int
+    role: str
+    content: str
+    source_type: str
+    display_result: dict[str, Any] | None
+    agent_run_id: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class AgentRunRecord:
+    """Detached execution record containing only correlation and safe summary data."""
+
+    run_id: str
+    chat_id: str
+    project_id: str | None
+    agent_key: str
+    execution_target: str
+    execution_mode: str
+    user_query: str
+    context_refs: list[str]
+    request_id: str | None
+    trace_id: str | None
+    status: str
+    result_summary: str | None
+    failure_category: str | None
+    http_status: int | None
+    started_at: datetime | None
+    completed_at: datetime | None
     created_at: datetime
     updated_at: datetime
 
@@ -391,11 +463,275 @@ class ProjectMemoryRepository:
         record.result_json = result
         return self.list_workspace_chat_messages(task_id, project_id, user_id)
 
+    def list_chats(
+        self,
+        owner_user_id: int,
+        *,
+        project_id: str | None = None,
+        include_all_projects: bool = True,
+        limit: int = 100,
+    ) -> list[ChatRecord]:
+        """List owned conversations without exposing another user's records."""
+        statement = select(Chat).where(Chat.owner_user_id == owner_user_id, Chat.status == "active")
+        if not include_all_projects:
+            statement = statement.where(
+                Chat.project_id.is_(None) if project_id is None else Chat.project_id == project_id
+            )
+        statement = statement.order_by(Chat.updated_at.desc(), Chat.chat_id.desc()).limit(
+            max(1, min(limit, 200))
+        )
+        return [self._to_chat(record) for record in self._session.scalars(statement)]
+
+    def get_chat(self, chat_id: str, owner_user_id: int) -> ChatRecord | None:
+        record = self._owned_chat(chat_id, owner_user_id)
+        return self._to_chat(record) if record is not None else None
+
+    def create_chat(
+        self,
+        owner_user_id: int,
+        agent_key: str,
+        *,
+        project_id: str | None,
+        title: str,
+    ) -> ChatRecord:
+        """Create one server-side Chat for either project or independent use."""
+        if agent_key not in {"ag01", "ag02", "ag03", "ag04"}:
+            raise ValueError("Unsupported Agent key.")
+        normalized_title = title.strip()[:12]
+        if not normalized_title:
+            normalized_title = agent_key.upper()
+        if project_id is not None:
+            owned_project = self._session.scalar(
+                select(Project.project_id).where(
+                    Project.project_id == project_id,
+                    Project.owner_user_id == owner_user_id,
+                )
+            )
+            if owned_project is None:
+                raise ProjectNotFoundError("Owned project was not found.")
+        record = Chat(
+            chat_id=generate_chat_id(),
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            agent_key=agent_key,
+            title=normalized_title,
+            status="active",
+        )
+        self._session.add(record)
+        self._session.flush()
+        return self._to_chat(record)
+
+    def update_chat_title(self, chat_id: str, owner_user_id: int, title: str) -> ChatRecord | None:
+        record = self._owned_chat(chat_id, owner_user_id)
+        if record is None:
+            return None
+        normalized = title.strip()[:12]
+        if not normalized:
+            raise ValueError("Chat title must not be blank.")
+        record.title = normalized
+        record.updated_at = utc_now()
+        self._session.flush()
+        return self._to_chat(record)
+
+    def delete_chat(self, chat_id: str, owner_user_id: int) -> bool:
+        record = self._owned_chat(chat_id, owner_user_id)
+        if record is None:
+            return False
+        self._session.delete(record)
+        self._session.flush()
+        return True
+
+    def list_chat_messages(self, chat_id: str, owner_user_id: int) -> list[ChatMessageRecord] | None:
+        chat = self._owned_chat(chat_id, owner_user_id)
+        if chat is None:
+            return None
+        statement = (
+            select(ChatMessage)
+            .where(ChatMessage.chat_id == chat_id)
+            .order_by(ChatMessage.sequence_no.asc())
+        )
+        records = list(self._session.scalars(statement))
+        if not records and chat.legacy_task_id:
+            self._copy_legacy_messages(chat)
+            records = list(self._session.scalars(statement))
+        return [self._to_chat_message(record) for record in records]
+
+    def append_chat_message(
+        self,
+        chat_id: str,
+        owner_user_id: int,
+        *,
+        role: str,
+        content: str,
+        source_type: str,
+        display_result: dict[str, Any] | None = None,
+        agent_run_id: str | None = None,
+    ) -> ChatMessageRecord | None:
+        """Append one allow-listed message and advance the Chat activity timestamp."""
+        chat = self._owned_chat(chat_id, owner_user_id)
+        if chat is None:
+            return None
+        if role not in {"user", "assistant"}:
+            raise ValueError("Unsupported message role.")
+        allowed_sources = {"user", "ag01", "ag02", "ag03", "ag04", "spark"}
+        if source_type not in allowed_sources:
+            raise ValueError("Unsupported message source.")
+        if role == "user" and source_type != "user":
+            raise ValueError("User messages must use source_type='user'.")
+        if role == "assistant" and source_type == "user":
+            raise ValueError("Assistant messages require an Agent or Spark source.")
+        normalized_content = content.strip()
+        if not normalized_content:
+            raise ValueError("Message content must not be blank.")
+        if agent_run_id is not None:
+            run = self._session.scalar(
+                select(AgentRun.run_id).where(
+                    AgentRun.run_id == agent_run_id,
+                    AgentRun.chat_id == chat_id,
+                )
+            )
+            if run is None:
+                raise ValueError("Agent run does not belong to the Chat.")
+        sequence_no = int(
+            self._session.scalar(
+                select(func.coalesce(func.max(ChatMessage.sequence_no), 0)).where(
+                    ChatMessage.chat_id == chat_id
+                )
+            )
+            or 0
+        ) + 1
+        record = ChatMessage(
+            message_id=generate_message_id(),
+            chat_id=chat_id,
+            sequence_no=sequence_no,
+            role=role,
+            content=normalized_content[:120000],
+            source_type=source_type,
+            display_result_json=(
+                self._safe_workspace_result(display_result)
+                if role == "assistant" and isinstance(display_result, dict)
+                else None
+            ),
+            agent_run_id=agent_run_id,
+        )
+        chat.updated_at = utc_now()
+        self._session.add(record)
+        self._session.flush()
+        return self._to_chat_message(record)
+
+    def create_agent_run(
+        self,
+        chat_id: str,
+        owner_user_id: int,
+        *,
+        execution_target: str,
+        execution_mode: str,
+        user_query: str,
+        context_refs: Sequence[str],
+    ) -> AgentRunRecord | None:
+        chat = self._owned_chat(chat_id, owner_user_id)
+        if chat is None:
+            return None
+        if execution_target not in {"specialist", "spark"}:
+            raise ValueError("Unsupported execution target.")
+        if execution_mode not in {"direct", "project_context", "linked_pipeline"}:
+            raise ValueError("Unsupported execution mode.")
+        record = AgentRun(
+            run_id=generate_run_id(),
+            chat_id=chat.chat_id,
+            project_id=chat.project_id,
+            agent_key=chat.agent_key,
+            execution_target=execution_target,
+            execution_mode=execution_mode,
+            user_query=user_query.strip()[:20000],
+            context_refs_json=list(dict.fromkeys(context_refs)),
+            status="running",
+            started_at=utc_now(),
+        )
+        self._session.add(record)
+        self._session.flush()
+        return self._to_agent_run(record)
+
+    def complete_agent_run(
+        self,
+        run_id: str,
+        owner_user_id: int,
+        *,
+        status: str,
+        result_summary: str | None,
+        request_id: str | None = None,
+        trace_id: str | None = None,
+        failure_category: str | None = None,
+        http_status: int | None = None,
+    ) -> AgentRunRecord | None:
+        statement = (
+            select(AgentRun)
+            .join(Chat, Chat.chat_id == AgentRun.chat_id)
+            .where(AgentRun.run_id == run_id, Chat.owner_user_id == owner_user_id)
+        )
+        record = self._session.scalar(statement)
+        if record is None:
+            return None
+        allowed_statuses = {
+            "queued", "running", "success", "partial_success", "need_user_input",
+            "blocked", "failed", "cancelled",
+        }
+        record.status = status if status in allowed_statuses else "failed"
+        record.result_summary = result_summary[:20000] if result_summary else None
+        record.request_id = request_id
+        record.trace_id = trace_id
+        record.failure_category = failure_category
+        record.http_status = http_status
+        record.completed_at = utc_now()
+        record.updated_at = record.completed_at
+        chat = self._session.get(Chat, record.chat_id)
+        if chat is not None:
+            chat.updated_at = record.completed_at
+        self._session.flush()
+        return self._to_agent_run(record)
+
+    def get_agent_run(self, run_id: str, owner_user_id: int) -> AgentRunRecord | None:
+        statement = (
+            select(AgentRun)
+            .join(Chat, Chat.chat_id == AgentRun.chat_id)
+            .where(AgentRun.run_id == run_id, Chat.owner_user_id == owner_user_id)
+        )
+        record = self._session.scalar(statement)
+        return self._to_agent_run(record) if record is not None else None
+
+    def _owned_chat(self, chat_id: str, owner_user_id: int) -> Chat | None:
+        return self._session.scalar(
+            select(Chat).where(Chat.chat_id == chat_id, Chat.owner_user_id == owner_user_id)
+        )
+
+    def _copy_legacy_messages(self, chat: Chat) -> None:
+        """Fallback for databases where an old task exists but its transcript was not copied."""
+        if not chat.legacy_task_id:
+            return
+        task = self._session.get(AgentTask, chat.legacy_task_id)
+        raw_messages = (task.result_json or {}).get("chat_messages", []) if task is not None else []
+        if not isinstance(raw_messages, list):
+            return
+        for item in raw_messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                continue
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip():
+                continue
+            self.append_chat_message(
+                chat.chat_id,
+                chat.owner_user_id,
+                role=item["role"],
+                content=content,
+                source_type="user" if item["role"] == "user" else chat.agent_key,
+                display_result=item.get("display_result") if isinstance(item.get("display_result"), dict) else None,
+            )
+
     @staticmethod
     def _safe_workspace_result(result: dict[str, Any]) -> dict[str, Any]:
         """Keep only browser-safe Agent result fields needed to rebuild a result card."""
         scalar_keys = (
-            "agent_title", "response_status", "call_state", "failure_category", "artifact_count",
+            "agent_title", "summary_text", "response_status", "call_state", "failure_category", "artifact_count",
             "evidence_count", "memory_update_count", "new_pending_count", "http_status", "elapsed_ms",
         )
         safe = {key: result[key] for key in scalar_keys if key in result and isinstance(result[key], (str, int, float, bool, type(None)))}
@@ -439,9 +775,52 @@ class ProjectMemoryRepository:
             items.append({"ref": "project-profile", "kind": "project_profile", "label": "项目基础资料", "detail": project.research_topic, "status": "confirmed"})
         if project.research_background:
             items.append({"ref": "project-background", "kind": "project_background", "label": "研究背景", "detail": "已填写，可作为任务背景", "status": "confirmed"})
-        statement = select(ProjectObject).where(ProjectObject.project_id == project_id, ProjectObject.object_collection != "version_history").order_by(ProjectObject.created_at.asc(), ProjectObject.object_id.asc())
+        # Pending proposals are reviewed separately and must never become
+        # selectable context before an explicit confirmation.
+        statement = (
+            select(ProjectObject)
+            .where(
+                ProjectObject.project_id == project_id,
+                ProjectObject.object_collection != "version_history",
+                ProjectObject.confirmation_status.in_({"user_confirmed", "expert_confirmed"}),
+                ProjectObject.object_status.in_({"user_confirmed", "expert_confirmed", "validated", "partially_supported"}),
+            )
+            .order_by(ProjectObject.created_at.asc(), ProjectObject.object_id.asc())
+        )
         for record in self._session.scalars(statement):
             items.append({"ref": record.object_id, "kind": record.object_collection, "label": f"{record.object_collection} · {record.object_id}", "detail": f"来源：{record.source_agent or '用户'}｜版本：{record.object_version}", "status": record.confirmation_status})
+        return items
+
+    def list_version_history_items(self, project_id: str, user_id: int) -> list[dict[str, Any]] | None:
+        """Return safe, read-only audit entries for one owned project."""
+        owner_filter = Project.owner_user_id.is_(None) if user_id <= 0 else Project.owner_user_id == user_id
+        project = self._session.scalar(select(Project).where(Project.project_id == project_id, owner_filter))
+        if project is None:
+            return None
+        statement = (
+            select(ProjectObject)
+            .where(
+                ProjectObject.project_id == project_id,
+                ProjectObject.object_collection == "version_history",
+            )
+            .order_by(ProjectObject.created_at.desc(), ProjectObject.object_id.desc())
+        )
+        items: list[dict[str, Any]] = []
+        for record in self._session.scalars(statement):
+            version = VersionRecord.model_validate(record.object_json)
+            items.append(
+                {
+                    "version_record_id": version.version_record_id,
+                    "project_version": version.project_version,
+                    "previous_project_version": version.previous_project_version,
+                    "change_type": version.change_type,
+                    "change_summary": version.change_summary,
+                    "change_reason": version.change_reason,
+                    "changed_object_ids": list(version.changed_object_ids),
+                    "source_agent": version.source_agent,
+                    "created_at": version.created_at.isoformat(),
+                }
+            )
         return items
 
     def get_context_snapshot(self, project_id: str, context_refs: Sequence[str] | None = None) -> ProjectContextSnapshot | None:
@@ -1163,6 +1542,57 @@ class ProjectMemoryRepository:
             status=record.status,
             result_summary=record.result_summary,
             result=deepcopy(record.result_json),
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+        )
+
+    @staticmethod
+    def _to_chat(record: Chat) -> ChatRecord:
+        return ChatRecord(
+            chat_id=record.chat_id,
+            owner_user_id=record.owner_user_id,
+            project_id=record.project_id,
+            agent_key=record.agent_key,
+            title=record.title,
+            status=record.status,
+            legacy_task_id=record.legacy_task_id,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+        )
+
+    @staticmethod
+    def _to_chat_message(record: ChatMessage) -> ChatMessageRecord:
+        return ChatMessageRecord(
+            message_id=record.message_id,
+            chat_id=record.chat_id,
+            sequence_no=record.sequence_no,
+            role=record.role,
+            content=record.content,
+            source_type=record.source_type,
+            display_result=deepcopy(record.display_result_json),
+            agent_run_id=record.agent_run_id,
+            created_at=record.created_at,
+        )
+
+    @staticmethod
+    def _to_agent_run(record: AgentRun) -> AgentRunRecord:
+        return AgentRunRecord(
+            run_id=record.run_id,
+            chat_id=record.chat_id,
+            project_id=record.project_id,
+            agent_key=record.agent_key,
+            execution_target=record.execution_target,
+            execution_mode=record.execution_mode,
+            user_query=record.user_query,
+            context_refs=list(record.context_refs_json or []),
+            request_id=record.request_id,
+            trace_id=record.trace_id,
+            status=record.status,
+            result_summary=record.result_summary,
+            failure_category=record.failure_category,
+            http_status=record.http_status,
+            started_at=record.started_at,
+            completed_at=record.completed_at,
             created_at=record.created_at,
             updated_at=record.updated_at,
         )

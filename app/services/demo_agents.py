@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import re
 from uuid import uuid4
 
 from app.schemas.agent import AgentRequest
@@ -382,6 +383,176 @@ def build_project_linked_agent_request(
     return request.model_copy(update={"user_query": normalized_query})
 
 
+def build_direct_agent_request(
+    spec: DemoAgentSpec,
+    *,
+    user_query: str,
+    session_id: str | None = None,
+    project_context: ResearchProjectContext | None = None,
+    selected_context: dict | None = None,
+    attachments: list[dict] | None = None,
+    requested_language: str = "zh-CN",
+) -> AgentRequest:
+    """Build a specialist request from the current user message only.
+
+    Unlike the linked-pipeline builder, this function deliberately does not
+    require objects produced by another Agent.  A project profile and explicitly
+    selected confirmed objects may enrich the request, but an empty selection is
+    valid.  The public ``AgentRequest`` contract is unchanged; non-project chats
+    use an ephemeral correlation project ID that is never persisted as memory.
+    """
+    normalized_query = user_query.strip()
+    if not normalized_query:
+        raise ValueError("user_query must not be blank")
+    token = uuid4().hex[:12].upper()
+    project_id = project_context.project_id if project_context is not None else f"PRJ-CHAT-{token}"
+    project_version = project_context.project_version if project_context is not None else 1
+    selected_context = dict(selected_context or {})
+    relevant_objects = selected_context.get("relevant_objects")
+    if not isinstance(relevant_objects, dict):
+        relevant_objects = {}
+    selected_refs = selected_context.get("selected_object_refs")
+    if not isinstance(selected_refs, dict):
+        selected_refs = {}
+    research_topic = (
+        (project_context.research_topic if project_context is not None else None)
+        or selected_context.get("research_topic")
+        or "用户本次提供的研究任务"
+    )
+    background = (
+        (project_context.research_background if project_context is not None else None)
+        or selected_context.get("research_background_summary")
+        or "仅基于本次用户输入与明确选择的上下文。"
+    )
+    base_payload: dict = {
+        "user_input": normalized_query,
+        "research_topic": research_topic,
+        "research_background": background,
+        "selected_object_refs": selected_refs,
+        "requested_outputs": ["structured_json", "summary_text"],
+    }
+    if spec.key == "ag01":
+        base_payload.update(
+            {
+                "requested_tasks": [
+                    "literature_evidence",
+                    "method_comparison",
+                    "research_gap",
+                    "candidate_innovations",
+                ],
+                "focus_questions": [normalized_query],
+                "research_constraints": [
+                    "仅陈述可核验证据，不伪造来源或结论",
+                    "候选创新标注为待后续验证建议",
+                ],
+            }
+        )
+    elif spec.key == "ag02":
+        question_id = f"RQ-CHAT-{token}"
+        question_text, dataset_conditions, required_outputs = _extract_ag02_direct_fields(normalized_query)
+        selected_refs["research_question_ids"] = [question_id]
+        relevant_objects["research_questions"] = [{
+            "research_question_id": question_id,
+            "question": question_text,
+            "confirmation_status": "user_confirmed",
+            "content_nature": "user_input",
+            "demo_only": False,
+        }]
+        base_payload.update(
+            {
+                "selected_research_question_ids": [question_id],
+                "selected_innovation_ids": [],
+                "research_question": question_text,
+                "dataset_conditions": dataset_conditions,
+                "required_outputs": required_outputs,
+                "existing_baselines": ["cnn_baseline"] if "基线" in normalized_query else [],
+                "available_resources": ["single_gpu_demo_environment"] if "GPU" in normalized_query.upper() else [],
+            }
+        )
+    elif spec.key == "ag03":
+        base_payload.update(
+            {
+                "structured_results": selected_context.get("structured_results", []),
+                "requested_analyses": [
+                    "descriptive_summary", "model_comparison", "ablation_interpretation",
+                    "statistical_testing", "hypothesis_validation",
+                ],
+            }
+        )
+    elif spec.key == "ag04":
+        base_payload.update(
+            {
+                "source_object_ids": selected_context.get("source_object_ids", []),
+                "target_material_type": "academic_output",
+                "required_outputs": ["outline", "section_draft", "figure_captions", "citation_audit"],
+            }
+        )
+    if attachments:
+        base_payload["attachments"] = [
+            {"name": str(item.get("name", "未命名附件"))[:256], "content": str(item.get("content", ""))[:30000]}
+            for item in attachments
+            if isinstance(item, dict) and item.get("content")
+        ]
+    context_snapshot = {
+        "scope": "direct_agent_chat",
+        "project_id": project_id,
+        "project_version": project_version,
+        "project_stage": spec.project_stage.value,
+        "research_topic": research_topic,
+        "research_background_summary": background,
+        "selected_object_refs": selected_refs,
+        "relevant_objects": relevant_objects,
+        "known_constraints": (
+            project_context.research_constraints if project_context is not None else []
+        ),
+        "pending_confirmations": [],
+    }
+    return AgentRequest(
+        schema_version="1.0.0",
+        request_id=f"REQ-DIRECT-{spec.key.upper()}-{token}",
+        trace_id=f"TRC-DIRECT-{spec.key.upper()}-{token}",
+        project_id=project_id,
+        base_project_version=project_version,
+        session_id=session_id,
+        task_type=spec.task_type,
+        user_query=normalized_query,
+        input_files=[],
+        context_snapshot=context_snapshot,
+        payload=base_payload,
+        requested_output={
+            "language": requested_language,
+            "formats": ["structured_json", "summary_text"],
+            "citation_required": spec.key in {"ag01", "ag04"},
+        },
+        caller={"agent_id": "AG00_Zhiyan_Main", "agent_version": "0.3.0-dev"},
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def _extract_ag02_direct_fields(text: str) -> tuple[str, dict, list[str]]:
+    """Copy explicit AG02 sections into the workflow's expected payload shape."""
+    sections: dict[str, str] = {}
+    matches = list(re.finditer(r"(?:^|\n)\s*(研究问题|数据条件|请输出)\s*[：:]", text))
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        sections[match.group(1)] = text[match.end():end].strip()
+    question = sections.get("研究问题") or text[:2000].strip()
+    lines = [re.sub(r"^[\s\d.、*-]+", "", line).strip("；; ") for line in sections.get("数据条件", "").splitlines()]
+    conditions = {"user_provided_conditions": [line for line in lines if line]}
+    mapping = {
+        "假设": "hypotheses", "实验组": "experiment_matrix", "基线组": "experiment_matrix",
+        "消融组": "experiment_matrix", "实验矩阵": "experiment_matrix", "评价指标": "metrics",
+        "统计分析计划": "statistical_plan", "统计计划": "statistical_plan", "复现实验注意事项": "implementation_checklist",
+    }
+    outputs: list[str] = []
+    for line in sections.get("请输出", "").splitlines():
+        clean = re.sub(r"^[\s\d.、*-]+", "", line)
+        for label, value in mapping.items():
+            if label in clean and value not in outputs:
+                outputs.append(value)
+    return question, conditions, outputs or ["hypotheses", "experiment_matrix", "metrics", "statistical_plan"]
+
+
 def build_standalone_ag03_request(
     *,
     session_id: str,
@@ -430,12 +601,43 @@ def build_standalone_ag03_request(
     relevant_objects: dict[str, object] = {
         "user_provided_results": projected_results,
         "user_provided_experiment_description": experiment_description,
+        # AG03 validates selected IDs against these public collection keys.
+        # They describe only this request's explicit user input; no project
+        # object is created unless the caller separately chooses to save.
+        "experiment_plans": [
+            {
+                "experiment_plan_id": plan_id,
+                "description": experiment_description or "用户本次提供的独立实验比较。",
+                "confirmation_status": "user_confirmed",
+                "content_nature": "user_input",
+                "demo_only": False,
+            }
+        ],
+        "evaluation_metrics": [
+            {
+                "metric_id": metric_id,
+                "name": metric_name,
+                "confirmation_status": "user_confirmed",
+                "content_nature": "user_input",
+                "demo_only": False,
+            }
+            for metric_name, metric_id in metric_ids.items()
+        ],
     }
     if hypothesis_id is not None:
         relevant_objects["user_provided_hypothesis"] = {
             "hypothesis_id": hypothesis_id,
             "statement": hypothesis,
         }
+        relevant_objects["hypotheses"] = [
+            {
+                "hypothesis_id": hypothesis_id,
+                "statement": hypothesis,
+                "confirmation_status": "user_confirmed",
+                "content_nature": "user_input",
+                "demo_only": False,
+            }
+        ]
     return AgentRequest(
         schema_version="1.0.0",
         request_id=f"REQ-STANDALONE-AG03-{token}",

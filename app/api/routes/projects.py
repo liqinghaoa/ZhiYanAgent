@@ -199,9 +199,10 @@ class StandaloneAg03Request(BaseModel):
     experiment_description: str | None = Field(default=None, max_length=8000)
     save_to_project: bool = False
     target_project_id: ProjectId | None = None
+    chat_id: str | None = Field(default=None, min_length=1, max_length=128)
     requested_language: str = "zh-CN"
 
-    @field_validator("session_id", "user_query", "hypothesis", "experiment_description")
+    @field_validator("session_id", "user_query", "hypothesis", "experiment_description", "chat_id")
     @classmethod
     def normalize_optional_text(cls, value: str | None) -> str | None:
         if value is None:
@@ -349,10 +350,15 @@ def create_projects_router() -> APIRouter:
     @router.get("/", response_model=None)
     def list_projects(request: Request, session: Session = Depends(get_database_session)) -> dict:
         user: User | None = getattr(request.state, "current_user", None)
-        if user is None:
-            return {"projects": []}
-        owner_id = user.id if user is not None else 0
-        return {"projects": ProjectMemoryRepository(session).list_project_summaries(owner_id)}
+        repository = ProjectMemoryRepository(session)
+        if user is not None:
+            return {"projects": repository.list_project_summaries(user.id)}
+        # In local development there may be pre-auth projects (owner NULL) as
+        # well as projects created by the one local user.  Returning all local
+        # project headers keeps the sidebar usable after a service restart.
+        # Release mode rejects unauthenticated callers in the dependency.
+        projects = session.scalars(select(Project).order_by(Project.updated_at.desc())).all()
+        return {"projects": [repository.get_project_summary(project.project_id) for project in projects]}
 
     @router.post("/", response_model=None)
     def create_project(body: ProjectCreateRequest, request: Request, session: Session = Depends(get_database_session)) -> dict:
@@ -384,10 +390,15 @@ def create_projects_router() -> APIRouter:
             return _error_response([_safe_specialist_execution_failure_error()], status_code=500)
 
         repository = ProjectMemoryRepository(session)
+        user: User | None = getattr(request.state, "current_user", None)
+        user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        if body.chat_id is not None and (
+            user_id is None or repository.get_chat(body.chat_id, user_id) is None
+        ):
+            return JSONResponse(status_code=404, content={"error": "chat_not_found"})
         project_context = None
         if body.save_to_project:
             assert body.target_project_id is not None
-            user: User | None = getattr(request.state, "current_user", None)
             target = session.get(Project, body.target_project_id)
             if target is None or (
                 request.app.state.auth_required and (user is None or target.owner_user_id != user.id)
@@ -439,7 +450,7 @@ def create_projects_router() -> APIRouter:
                 if response is not None:
                     combined_errors.extend(response.errors)
                 refreshed = repository.get_project_context(project_context.project_id)
-                return _standalone_ag03_payload(
+                payload = _standalone_ag03_payload(
                     spec=spec,
                     call_result=execution.call_result,
                     response=response,
@@ -452,6 +463,9 @@ def create_projects_router() -> APIRouter:
                     project_version=(refreshed.project_version if refreshed is not None else project_context.project_version),
                     trace_persisted=True,
                 )
+                _persist_standalone_ag03_chat(repository, body, user_id, payload)
+                session.commit()
+                return payload
 
             call_result = client.invoke(agent_request)
             response = call_result.agent_response
@@ -461,7 +475,7 @@ def create_projects_router() -> APIRouter:
             combined_errors = [*call_result.errors]
             if response is not None:
                 combined_errors.extend(response.errors)
-            return _standalone_ag03_payload(
+            payload = _standalone_ag03_payload(
                 spec=spec,
                 call_result=call_result,
                 response=response,
@@ -474,6 +488,9 @@ def create_projects_router() -> APIRouter:
                 project_version=None,
                 trace_persisted=False,
             )
+            _persist_standalone_ag03_chat(repository, body, user_id, payload)
+            session.commit()
+            return payload
         except Exception:
             session.rollback()
             return _error_response([_safe_standalone_execution_failure_error()], status_code=500)
@@ -554,6 +571,14 @@ def create_projects_router() -> APIRouter:
     def list_memory_items(project_id: ProjectId, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
         user: User | None = getattr(request.state, "current_user", None)
         items = ProjectMemoryRepository(session).list_memory_selection_items(project_id, user.id if user else 0)
+        if items is None:
+            return _error_response([_project_not_found_error()], status_code=404)
+        return {"project_id": project_id, "items": items}
+
+    @router.get("/{project_id}/version-history", response_model=None)
+    def list_version_history(project_id: ProjectId, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user: User | None = getattr(request.state, "current_user", None)
+        items = ProjectMemoryRepository(session).list_version_history_items(project_id, user.id if user else 0)
         if items is None:
             return _error_response([_project_not_found_error()], status_code=404)
         return {"project_id": project_id, "items": items}
@@ -979,8 +1004,8 @@ def create_projects_router() -> APIRouter:
                 project_context,
                 context_snapshot,
                 formal_objects,
-                session_id=body.session_id,
                 user_query=body.user_query,
+                session_id=body.session_id,
                 requested_language=body.requested_language,
             )
         except DemoPrerequisiteError as error:
@@ -1255,6 +1280,33 @@ def _not_called_research_insight_payload(
         "trace_persisted": False,
         "ai_generated_notice": _AI_GENERATED_NOTICE,
     }
+
+
+def _persist_standalone_ag03_chat(
+    repository: ProjectMemoryRepository,
+    body: StandaloneAg03Request,
+    user_id: int | None,
+    payload: dict,
+) -> None:
+    """Persist only visible Chat history, never standalone Agent traces or memory."""
+    if body.chat_id is None or user_id is None:
+        return
+    repository.append_chat_message(
+        body.chat_id,
+        user_id,
+        role="user",
+        content=body.user_query,
+        source_type="user",
+    )
+    summary = str(payload.get("summary_text") or "AG03 独立结果验证未完成，请检查输入或调用状态。")
+    repository.append_chat_message(
+        body.chat_id,
+        user_id,
+        role="assistant",
+        content=summary,
+        source_type="ag03",
+        display_result=payload,
+    )
 
 
 def _safe_execution_failure_error() -> ErrorItem:

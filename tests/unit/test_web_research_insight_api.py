@@ -17,7 +17,7 @@ from app.api.routes import projects as projects_module
 from app.core.config import Settings
 from app.main import create_app
 from app.persistence.database import create_database_engine, create_session_factory
-from app.persistence.models import AgentTrace, PendingUpdate, Project, ProjectObject
+from app.persistence.models import AgentTrace, ChatMessage, PendingUpdate, Project, ProjectObject, User
 from app.schemas.agent import AgentRequest, AgentResponse
 from app.schemas.common import Artifact, ErrorItem, EvidenceItem
 from app.schemas.enums import (
@@ -524,6 +524,17 @@ def test_standalone_ag03_uses_only_this_run_results_and_never_writes_by_default(
     ag03_client = OfflineClient(response=demo_response("AG03_ResultValidation", TaskType.RESULT_VALIDATION))
     client, engine, session_factory = build_client(tmp_path, ag01_client, demo_client=ag03_client)
     try:
+        # A standalone run is still a visible conversation.  The transcript may
+        # persist, but its result must not enter AgentTrace or ProjectMemory.
+        with session_factory() as session:
+            session.add(User(username="standalone-chat-user", password_hash="x", role="user", status="active"))
+            session.commit()
+        chat_response = client.post(
+            "/api/chat/chats",
+            json={"agent_key": "ag03", "project_id": None, "title": "结果验证-请比较模型"},
+        )
+        assert chat_response.status_code == 200
+        chat_id = chat_response.json()["chat"]["chat_id"]
         response = client.post(
             "/api/projects/standalone-agent-runs/ag03",
             json={
@@ -547,6 +558,7 @@ def test_standalone_ag03_uses_only_this_run_results_and_never_writes_by_default(
                 ],
                 "save_to_project": False,
                 "target_project_id": None,
+                "chat_id": chat_id,
             },
         )
 
@@ -566,13 +578,29 @@ def test_standalone_ag03_uses_only_this_run_results_and_never_writes_by_default(
             "user_provided_results",
             "user_provided_experiment_description",
             "user_provided_hypothesis",
+            "hypotheses",
+            "experiment_plans",
+            "evaluation_metrics",
         }
         assert request.context_snapshot["relevant_objects"]["user_provided_results"][0]["value"] == 0.72
         assert "results" not in request.context_snapshot["relevant_objects"]
+        assert request.context_snapshot["relevant_objects"]["hypotheses"][0]["hypothesis_id"] in request.payload["hypothesis_ids"]
+        assert request.context_snapshot["relevant_objects"]["experiment_plans"][0]["experiment_plan_id"] == request.payload["experiment_plan_id"]
+        assert request.context_snapshot["relevant_objects"]["evaluation_metrics"][0]["metric_id"] in request.payload["metric_ids"]
         with session_factory() as session:
             assert count(session, AgentTrace) == 0
             assert count(session, PendingUpdate) == 0
             assert count(session, ProjectObject) == 0
+            transcript = session.scalars(
+                select(ChatMessage).where(ChatMessage.chat_id == chat_id).order_by(ChatMessage.sequence_no)
+            ).all()
+            assert [(item.role, item.source_type) for item in transcript] == [
+                ("user", "user"),
+                ("assistant", "ag03"),
+            ]
+            assert transcript[1].display_result_json is not None
+            assert transcript[1].display_result_json["call_state"] == "success"
+            assert transcript[1].display_result_json["memory_update_count"] == 0
     finally:
         engine.dispose()
 
@@ -630,6 +658,8 @@ def test_standalone_ag03_only_stages_updates_after_explicit_project_save_choice(
         assert set(request.context_snapshot["relevant_objects"]) == {
             "user_provided_results",
             "user_provided_experiment_description",
+            "experiment_plans",
+            "evaluation_metrics",
         }
         with session_factory() as session:
             assert count(session, AgentTrace) == 1

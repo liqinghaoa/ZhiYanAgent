@@ -89,6 +89,12 @@ def test_resolve_creates_then_recovers_one_empty_project(tmp_path: Path) -> None
         assert restored["resolution_source"] == "session_restore"
         assert restored["project_context"]["project_id"] == context["project_id"]
         assert restored["project_context"]["project_version"] == 1
+
+        # Development mode permits local use without a browser auth cookie;
+        # the sidebar must still discover the same locally owned project.
+        listed = client.get("/api/projects/")
+        assert listed.status_code == 200
+        assert [item["project_id"] for item in listed.json()["projects"]] == [context["project_id"]]
     finally:
         engine.dispose()
 
@@ -138,6 +144,11 @@ def test_profile_update_noop_conflict_and_review_use_repository_results(tmp_path
         assert review.json()["formal_object_count"] == 0
         assert review.json()["pending_update_count"] == 0
         assert review.json()["latest_version_record"]["change_type"] == "update_project_profile"
+
+        history = client.get(f"/api/projects/{project_id}/version-history")
+        assert history.status_code == 200
+        assert history.json()["items"][0]["project_version"] == 2
+        assert history.json()["items"][0]["change_type"] == "update_project_profile"
     finally:
         engine.dispose()
 

@@ -225,3 +225,103 @@ class AgentTask(Base):
     result_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class Chat(Base):
+    """One persistent Agent conversation, optionally associated with a project."""
+
+    __tablename__ = "chats"
+    __table_args__ = (
+        CheckConstraint("chat_id LIKE 'CHT-%' AND length(chat_id) > 4", name="ck_chats_chat_id_prefix"),
+        CheckConstraint("agent_key IN ('ag01', 'ag02', 'ag03', 'ag04')", name="ck_chats_agent_key"),
+        CheckConstraint("status IN ('active', 'archived')", name="ck_chats_status"),
+        Index("ix_chats_owner_updated", "owner_user_id", "updated_at"),
+        Index("ix_chats_project_updated", "project_id", "updated_at"),
+    )
+
+    chat_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=True
+    )
+    agent_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    title: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    legacy_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class AgentRun(Base):
+    """One auditable execution within a Chat, without vendor payloads or credentials."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        CheckConstraint("run_id LIKE 'RUN-%' AND length(run_id) > 4", name="ck_agent_runs_run_id_prefix"),
+        CheckConstraint("agent_key IN ('ag01', 'ag02', 'ag03', 'ag04')", name="ck_agent_runs_agent_key"),
+        CheckConstraint("execution_target IN ('specialist', 'spark')", name="ck_agent_runs_target"),
+        CheckConstraint(
+            "execution_mode IN ('direct', 'project_context', 'linked_pipeline')",
+            name="ck_agent_runs_mode",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'success', 'partial_success', 'need_user_input', 'blocked', 'failed', 'cancelled')",
+            name="ck_agent_runs_status",
+        ),
+        Index("ix_agent_runs_chat_created", "chat_id", "created_at"),
+        Index("ix_agent_runs_project_created", "project_id", "created_at"),
+    )
+
+    run_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chats.chat_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=True
+    )
+    agent_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    execution_target: Mapped[str] = mapped_column(String(16), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    user_query: Mapped[str] = mapped_column(Text, nullable=False)
+    context_refs_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    trace_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    failure_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class ChatMessage(Base):
+    """One safe, user-visible transcript item in a persistent Chat."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (
+        CheckConstraint("message_id LIKE 'MSG-%' AND length(message_id) > 4", name="ck_chat_messages_id_prefix"),
+        CheckConstraint("sequence_no >= 1", name="ck_chat_messages_sequence_minimum"),
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_chat_messages_role"),
+        CheckConstraint(
+            "source_type IN ('user', 'ag01', 'ag02', 'ag03', 'ag04', 'spark')",
+            name="ck_chat_messages_source_type",
+        ),
+        UniqueConstraint("chat_id", "sequence_no", name="uq_chat_messages_chat_sequence"),
+        Index("ix_chat_messages_chat_created", "chat_id", "created_at"),
+    )
+
+    message_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chats.chat_id", ondelete="CASCADE"), nullable=False)
+    sequence_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    display_result_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    agent_run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agent_runs.run_id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)

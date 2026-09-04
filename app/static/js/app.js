@@ -1,6 +1,6 @@
 (() => {
   const CLIENT_REQUEST_TIMEOUT_MS = 12 * 60 * 1000;
-  const state = { project: null, activeRequest: null, tasks: [], selectedContext: new Set(), selectedPendingUpdates: new Set(), pendingSourceTaskId: null, thinkingRow: null, chatSending: false, pendingComposerDraft: "", lastRequestWasCancelled: false };
+  const state = { project: null, activeRequest: null, tasks: [], selectedContext: new Set(), selectedPendingUpdates: new Set(), pendingSourceTaskId: null, thinkingRow: null, chatSending: false, pendingComposerDraft: "", lastRequestWasCancelled: false, memoryTab: "project", memoryItems: [], versionHistory: [] };
   const demoAgents = {
     ag01: { title: "AG01 研究洞察", buttonId: "run-ag01-demo", stateId: "ag01-demo-call-state" },
     ag02: { title: "AG02 实验设计", buttonId: "run-ag02", stateId: "ag02-call-state" },
@@ -200,43 +200,102 @@
     renderMemoryContext(state.project, review);
   }
 
-  function renderMemoryContext(project, review) {
-    const container = byId("memory-items");
-    if (!container || !project) return;
-    const entries = [
+  function projectProfileMemoryItems(project) {
+    if (!project) return [];
+    return [
       { id: "project-profile", label: "项目基础资料", detail: project.research_topic ? `研究主题：${project.research_topic}` : "尚未填写研究主题" },
       { id: "project-background", label: "研究背景", detail: project.research_background ? "已填写，可作为本次任务背景" : "尚未填写研究背景" },
       { id: "project-constraints", label: "研究约束", detail: project.research_constraints?.length ? `${project.research_constraints.length} 项约束` : "暂无约束" },
     ];
-    if (review?.object_counts_by_collection) {
-      Object.entries(review.object_counts_by_collection).forEach(([collection, count]) => {
-        entries.push({ id: `collection:${collection}`, label: `已确认 ${collection}`, detail: `${count} 个正式对象，可在任务中引用` });
-      });
-    }
-    if (review?.pending_update_count) entries.push({ id: "pending-updates", label: "待确认建议", detail: `${review.pending_update_count} 条，仅供审阅，不会自动作为正式知识` });
+  }
+
+  function renderSelectableMemoryItems(items, emptyText) {
+    const container = byId("memory-items");
     container.replaceChildren();
-    entries.forEach((entry) => {
+    if (!items.length) {
+      const empty = document.createElement("p"); empty.className = "empty-state"; empty.textContent = emptyText; container.append(empty); renderContextSelection(); return;
+    }
+    items.forEach((entry) => {
       const label = document.createElement("label");
       label.className = "memory-item";
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
-      checkbox.value = entry.id;
-      checkbox.checked = state.selectedContext.has(entry.id);
+      const reference = entry.ref || entry.id;
+      checkbox.value = reference;
+      checkbox.checked = state.selectedContext.has(reference);
       checkbox.addEventListener("change", () => {
-        if (checkbox.checked) state.selectedContext.add(entry.id);
-        else state.selectedContext.delete(entry.id);
+        if (checkbox.checked) state.selectedContext.add(reference);
+        else state.selectedContext.delete(reference);
         renderContextSelection();
       });
       const copy = document.createElement("span");
       const title = document.createElement("strong");
       title.textContent = entry.label;
       const detail = document.createElement("small");
-      detail.textContent = entry.detail;
+      detail.textContent = entry.detail || entry.status || "";
       copy.append(title, detail);
       label.append(checkbox, copy);
       container.append(label);
     });
     renderContextSelection();
+  }
+
+  function renderVersionHistory(items) {
+    const container = byId("memory-items");
+    container.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("p"); empty.className = "empty-state"; empty.textContent = "尚无已确认写入产生的版本记录。"; container.append(empty); return;
+    }
+    items.forEach((item) => {
+      const details = document.createElement("details"); details.className = "memory-version-item";
+      const summary = document.createElement("summary"); summary.textContent = `版本 ${item.project_version} · ${item.change_type || "已确认更新"}`;
+      const description = document.createElement("p"); description.textContent = item.change_summary || "未提供变更摘要。";
+      const meta = document.createElement("small");
+      const changed = Array.isArray(item.changed_object_ids) && item.changed_object_ids.length ? `对象：${item.changed_object_ids.join("、")}` : "仅项目资料变更";
+      meta.textContent = `${changed}｜来源：${item.source_agent || "用户"}｜${item.created_at || ""}`;
+      details.append(summary, description, meta); container.append(details);
+    });
+  }
+
+  function renderActiveMemoryTab() {
+    const tab = state.memoryTab;
+    const hasProject = Boolean(state.project);
+    const subtitle = byId("memory-drawer-subtitle");
+    const note = byId("memory-note");
+    const apply = byId("memory-apply");
+    const pending = byId("pending-review-visible");
+    document.querySelectorAll("[data-memory-tab]").forEach((button) => button.classList.toggle("active", button.dataset.memoryTab === tab));
+    if (!hasProject) {
+      renderSelectableMemoryItems([], "非项目对话不使用 ProjectMemory。");
+      subtitle.textContent = "非项目对话仅使用本次输入，不读取或写入项目资料。";
+      note.textContent = "如需引用正式项目知识，请在项目内新建对应 Agent 对话。";
+      apply.disabled = true;
+      pending.classList.add("hidden");
+      return;
+    }
+    if (tab === "history") {
+      renderVersionHistory(state.versionHistory);
+      subtitle.textContent = "查看每次用户确认写入后的变更记录。";
+      note.textContent = "历史版本仅用于审计，不会作为本条消息上下文。";
+      apply.disabled = true;
+      pending.classList.add("hidden");
+      return;
+    }
+    pending.classList.remove("hidden");
+    apply.disabled = false;
+    if (tab === "knowledge") {
+      renderSelectableMemoryItems(state.memoryItems.filter((item) => !String(item.ref || "").startsWith("project-")), "当前没有可引用的已确认知识。");
+      subtitle.textContent = "仅显示经用户或专家确认的正式项目对象。";
+      note.textContent = "勾选后仅应用到下一条消息；待确认建议不会自动加入。";
+      return;
+    }
+    renderSelectableMemoryItems(projectProfileMemoryItems(state.project), "尚未填写项目资料。");
+    subtitle.textContent = "选择本项目的基础资料作为本条消息背景。";
+    note.textContent = "项目资料可作为上下文；正式对象请在“已确认知识”中选择。";
+  }
+
+  function renderMemoryContext(project, review) {
+    if (project) renderActiveMemoryTab();
   }
 
   function renderContextSelection() {
@@ -260,27 +319,18 @@
   }
 
   function renderMemoryItems(items) {
-    const container = byId("memory-items");
-    container.replaceChildren();
-    if (!items.length) {
-      const empty = document.createElement("p"); empty.className = "empty-state"; empty.textContent = "当前没有可选择的正式资料。"; container.append(empty); renderContextSelection(); return;
-    }
-    items.forEach((entry) => {
-      const label = document.createElement("label"); label.className = "memory-item";
-      const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.value = entry.ref; checkbox.checked = state.selectedContext.has(entry.ref);
-      checkbox.addEventListener("change", () => { if (checkbox.checked) state.selectedContext.add(entry.ref); else state.selectedContext.delete(entry.ref); renderContextSelection(); });
-      const copy = document.createElement("span"); const title = document.createElement("strong"); title.textContent = entry.label; const detail = document.createElement("small"); detail.textContent = entry.detail || entry.status || "";
-      copy.append(title, detail); label.append(checkbox, copy); container.append(label);
-    });
-    renderContextSelection();
+    state.memoryItems = items;
+    renderActiveMemoryTab();
   }
 
   async function refreshWorkspaceData(projectId) {
     try {
-      const [memory, tasks] = await Promise.all([
+      const [memory, tasks, versions] = await Promise.all([
         requestJson(`/api/projects/${encodeURIComponent(projectId)}/memory-items`),
         requestJson(`/api/projects/${encodeURIComponent(projectId)}/tasks`),
+        requestJson(`/api/projects/${encodeURIComponent(projectId)}/version-history`),
       ]);
+      state.versionHistory = versions.items || [];
       renderMemoryItems(memory.items || []);
       state.tasks = (tasks.tasks || []).map((task) => ({ id: task.task_id, agentKey: task.agent_key, title: task.result?.agent_title || task.agent_key.toUpperCase(), status: task.status, prompt: task.task_prompt, context: task.context_refs || [], summary: task.result_summary || "暂无摘要。" }));
       const selectedTask = chatState?.taskId ? state.tasks.find((task) => task.id === chatState.taskId) : null;
@@ -1168,7 +1218,7 @@
 
   const agentLabels = { ag01: "AG01 · 研究洞察", ag02: "AG02 · 实验设计", ag03: "AG03 · 结果验证", ag04: "AG04 · 学术产出" };
   const initialSearch = new URLSearchParams(window.location.search);
-  const chatState = { agentKey: "ag01", projectId: projectPathMatch ? decodeURIComponent(projectPathMatch[1]) : null, taskId: initialSearch.get("task"), nonProjectId: projectPathMatch ? null : initialSearch.get("chat") };
+  const chatState = { agentKey: "ag01", projectId: projectPathMatch ? decodeURIComponent(projectPathMatch[1]) : null, taskId: initialSearch.get("task"), chatId: initialSearch.get("chat"), nonProjectId: null };
   const chatMessages = byId("chat-messages");
   const chatInput = byId("chat-input");
   let pendingAttachments = [];
@@ -1179,6 +1229,7 @@
   async function openProjectChat(projectId, task = null) {
     chatState.projectId = projectId;
     chatState.taskId = task?.task_id || null;
+    chatState.chatId = null;
     chatState.nonProjectId = null;
     if (task) {
       const key = "zhiyan-chat-task-title:" + task.task_id;
@@ -1203,7 +1254,8 @@
 
   function compactChatTitle(agentKey, prompt) {
     const firstPrompt = String(prompt || "").trim().replace(/\s+/g, " ").slice(0, 5);
-    return `${agentLabels[agentKey] || String(agentKey || "").toUpperCase()} · ${firstPrompt || "新任务"}`;
+    const shortLabels = { ag01: "研究洞察", ag02: "实验设计", ag03: "结果验证", ag04: "学术产出" };
+    return `${shortLabels[agentKey] || String(agentKey || "").toUpperCase()}-${firstPrompt || "新任务"}`;
   }
   function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -1248,7 +1300,7 @@
     if (meta) { const small = document.createElement("div"); small.className = "message-meta"; small.textContent = meta; bubble.append(small); }
     row.append(bubble); chatMessages.append(row); chatMessages.scrollTop = chatMessages.scrollHeight;
   }
-  function appendChatAssistant(summary, title, result) {
+  function appendChatAssistant(summary, title, result, options = {}) {
     byId("chat-welcome")?.remove();
     const row = document.createElement("div"); row.className = "chat-message assistant";
     const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = "智";
@@ -1257,9 +1309,28 @@
     const meta = document.createElement("div"); meta.className = "message-meta"; meta.textContent = title + " · " + (result?.response_status || result?.call_state || "已处理"); bubble.append(meta);
     appendVisibleAgentResult(bubble, result);
     row.append(avatar, bubble); chatMessages.append(row);
-    const text = String(summary || "—"); let index = 0;
+    const text = String(summary || "—");
+    if (options.animate === false) {
+      content.innerHTML = renderMarkdown(text);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      return;
+    }
+    let index = 0;
     const step = () => { content.innerHTML = renderMarkdown(text.slice(0, index)); index += Math.max(1, Math.ceil(text.length / 120)); if (index <= text.length) window.setTimeout(step, 16); else content.innerHTML = renderMarkdown(text); chatMessages.scrollTop = chatMessages.scrollHeight; };
     step();
+  }
+
+  function sparkFailureLabel(result) {
+    const labels = {
+      configuration_missing: "Spark 配置未完成",
+      timeout: "Spark 请求超时",
+      transport_error: "Spark 网络请求失败",
+      http_non_2xx: "Spark 网关返回非 2xx",
+      outer_json_invalid: "Spark 返回格式无效",
+      response_missing: "Spark 未返回可用内容",
+    };
+    const category = labels[result?.failure_category] || "通用解释服务暂时不可用";
+    return Number.isInteger(result?.http_status) ? `${category}（HTTP ${result.http_status}）` : category;
   }
 
   function appendVisibleAgentResult(bubble, result) {
@@ -1354,18 +1425,82 @@
       ]); }); item.append(menu); holder.append(item);
     });
   }
+  async function loadServerChats() {
+    try {
+      const body = await requestJson("/api/chat/chats");
+      const holder = byId("nonproject-conversations");
+      const chats = (body.chats || []).filter((chat) => !chat.project_id);
+      holder.replaceChildren();
+      chats.forEach((chat) => {
+        const item = document.createElement("div");
+        item.className = "conversation-item" + (chatState.chatId === chat.chat_id ? " active" : "");
+        item.tabIndex = 0;
+        const label = document.createElement("span");
+        label.className = "conversation-label";
+        label.textContent = chat.title;
+        item.append(label);
+        item.addEventListener("click", () => { window.location.assign("/?chat=" + encodeURIComponent(chat.chat_id)); });
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.textContent = "⋯";
+        edit.className = "menu-trigger chat-menu-trigger";
+        edit.title = "Chat 操作";
+        edit.addEventListener("click", (event) => {
+          event.stopPropagation();
+          openItemMenu(edit, [
+            {
+              label: "重命名",
+              action: async () => {
+                const next = window.prompt("请输入新的 Chat 名称", chat.title);
+                if (!next?.trim()) return;
+                await requestJson("/api/chat/chats/" + encodeURIComponent(chat.chat_id), {
+                  method: "PATCH", body: JSON.stringify({ title: next.trim() }),
+                });
+                if (chatState.chatId === chat.chat_id) byId("chat-title").textContent = next.trim().slice(0, 12);
+                await loadServerChats();
+              },
+            },
+            {
+              label: "删除 Chat",
+              danger: true,
+              action: async () => {
+                if (!window.confirm("确定删除这个 Chat 吗？")) return;
+                await requestJson("/api/chat/chats/" + encodeURIComponent(chat.chat_id), { method: "DELETE" });
+                if (chatState.chatId === chat.chat_id) startBlankChat(null);
+                await loadServerChats();
+              },
+            },
+          ]);
+        });
+        item.append(edit);
+        holder.append(item);
+      });
+      if (!chats.length) holder.innerHTML = '<p class="sidebar-empty">暂无非项目对话</p>';
+    } catch (_error) {}
+  }
   function openNonProjectChat(chat) {
-    state.project = null; chatState.projectId = null; chatState.taskId = null; chatState.nonProjectId = chat.id; chatState.agentKey = chat.agentKey || "ag01";
+    state.project = null; chatState.projectId = null; chatState.taskId = null; chatState.chatId = chat.chatId || null; chatState.nonProjectId = chat.id; chatState.agentKey = chat.agentKey || "ag01";
     history.pushState({}, "", "/?chat=" + encodeURIComponent(chat.id)); byId("chat-title").textContent = chat.title; updateChatHeader(); chatMessages.replaceChildren();
     if (!(chat.messages || []).length) restoreWelcome();
-    else chat.messages.forEach((entry) => entry.role === "assistant" ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.displayResult || { response_status: "success" }) : appendChatMessage("user", entry.content));
+    else chat.messages.forEach((entry) => entry.role === "assistant" ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.displayResult || { response_status: "success" }, { animate: false }) : appendChatMessage("user", entry.content));
     renderNonProjectChats();
   }
   function createNonProjectChat(firstMessage) {
     const chat = { id: "NPC-" + Date.now() + "-" + Math.random().toString(16).slice(2), title: firstMessage.slice(0, 28) || "新对话", agentKey: chatState.agentKey, messages: [] };
     saveNonProjectChats([chat, ...getNonProjectChats()]); chatState.nonProjectId = chat.id; history.replaceState({}, "", "/?chat=" + encodeURIComponent(chat.id)); byId("chat-title").textContent = chat.title; renderNonProjectChats(); return chat;
   }
+  async function ensureServerChat() {
+    if (chatState.chatId) return chatState.chatId;
+    const body = await requestJson("/api/chat/chats", { method: "POST", body: JSON.stringify({ agent_key: chatState.agentKey, project_id: state.project?.project_id || null, title: compactChatTitle(chatState.agentKey, chatInput.value || "新对话") }) });
+    chatState.chatId = body.chat.chat_id;
+    chatState.nonProjectId = null;
+    history.replaceState({}, "", state.project ? "/project/" + encodeURIComponent(state.project.project_id) + "?chat=" + encodeURIComponent(chatState.chatId) : "/?chat=" + encodeURIComponent(chatState.chatId));
+    byId("chat-title").textContent = body.chat.title;
+    await Promise.all([loadServerChats(), loadEditableProjectSidebar()]);
+    return chatState.chatId;
+  }
   async function persistChatMessage(role, content, displayResult = null) {
+    if (chatState.chatId) return;
     if (!chatState.projectId && chatState.nonProjectId) {
       const chats = getNonProjectChats(); const chat = chats.find((entry) => entry.id === chatState.nonProjectId);
       if (chat) { chat.messages = [...(chat.messages || []), { role, content, displayResult }].slice(-200); saveNonProjectChats(chats); }
@@ -1377,12 +1512,21 @@
     await requestJson(`/api/projects/${encodeURIComponent(chatState.projectId)}/tasks/${encodeURIComponent(chatState.taskId)}/messages`, { method: "POST", body: JSON.stringify(body) });
   }
   async function loadChatHistory() {
+    if (chatState.chatId) {
+      const body = await requestJson(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/messages`);
+      chatMessages.replaceChildren();
+      if (!(body.messages || []).length) { restoreWelcome(); return; }
+      (body.messages || []).forEach((entry) => entry.role === "assistant"
+        ? appendChatAssistant(entry.content, agentLabels[entry.source_type] || agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false })
+        : appendChatMessage("user", entry.content));
+      return;
+    }
     if (!chatState.projectId || !chatState.taskId) { restoreWelcome(); return; }
     const body = await requestJson(`/api/projects/${encodeURIComponent(chatState.projectId)}/tasks/${encodeURIComponent(chatState.taskId)}/messages`);
     chatMessages.replaceChildren();
     if (!(body.messages || []).length) { restoreWelcome(); return; }
     (body.messages || []).forEach((entry) => entry.role === "assistant"
-      ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" })
+      ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false })
       : appendChatMessage("user", entry.content));
   }
   function renderExistingTaskMessages() {
@@ -1390,7 +1534,7 @@
     if (!chatMessages || !state.tasks.length || chatMessages.querySelector(".chat-message")) return;
     const visibleTasks = (chatState.taskId ? state.tasks.filter((task) => task.id === chatState.taskId) : state.tasks)
       .filter((task) => task.status !== "draft" && task.summary && task.summary !== "暂无摘要。");
-    [...visibleTasks].reverse().forEach((task) => appendChatAssistant(task.summary, agentLabels[task.agentKey] || task.agentKey.toUpperCase(), { response_status: task.status }));
+    [...visibleTasks].reverse().forEach((task) => appendChatAssistant(task.summary, agentLabels[task.agentKey] || task.agentKey.toUpperCase(), { response_status: task.status }, { animate: false }));
   }
   function updateChatHeader() {
     byId("chat-agent").textContent = agentLabels[chatState.agentKey];
@@ -1475,7 +1619,9 @@
   }
   async function loadEditableProjectSidebar() {
     try {
-      const body = await requestJson("/api/projects/"); const holder = byId("project-conversations"); holder.replaceChildren();
+      const body = await requestJson("/api/projects/");
+      const serverChats = (await requestJson("/api/chat/chats").catch(() => ({ chats: [] }))).chats || [];
+      const holder = byId("project-conversations"); holder.replaceChildren();
       for (const project of (body.projects || [])) {
         const group = document.createElement("div"); group.className = "conversation-group";
         const title = document.createElement("div"); title.className = "conversation-group-title";
@@ -1492,13 +1638,21 @@
             const item = document.createElement("div"); item.className = "conversation-item" + (chatState.taskId === task.task_id ? " active" : ""); item.tabIndex = 0; const key = "zhiyan-chat-task-title:" + task.task_id; const label = localStorage.getItem(key) || compactChatTitle(task.agent_key, task.task_prompt); const labelNode = document.createElement("span"); labelNode.className = "conversation-label"; labelNode.textContent = label; item.append(labelNode); item.addEventListener("click", () => openProjectChat(project.project_id, task));
             const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "⋯"; edit.className = "menu-trigger chat-menu-trigger"; edit.addEventListener("click", (event) => { event.stopPropagation(); openItemMenu(edit, [{ label: "重命名", action: () => { const next = window.prompt("请输入新的 Chat 名称", label); if (next && next.trim()) { const compactName = next.trim().slice(0, 12); localStorage.setItem(key, compactName); labelNode.textContent = compactName; byId("chat-title").textContent = compactName; } } }, { label: "删除 Chat", danger: true, action: async () => { if (!window.confirm("确定删除这个 Chat 吗？")) return; try { await requestJson("/api/projects/" + encodeURIComponent(project.project_id) + "/tasks/" + encodeURIComponent(task.task_id), { method: "DELETE" }); item.remove(); showMessage("Chat 已删除。"); } catch (_error) { showMessage("Chat 删除失败。", true); } } }]); }); item.append(edit); group.append(item);
           });
+          serverChats.filter((chat) => chat.project_id === project.project_id).forEach((chat) => {
+            const item = document.createElement("div"); item.className = "conversation-item" + (chatState.chatId === chat.chat_id ? " active" : ""); item.tabIndex = 0;
+            const labelNode = document.createElement("span"); labelNode.className = "conversation-label"; labelNode.textContent = chat.title; item.append(labelNode);
+            item.addEventListener("click", () => { window.location.assign("/project/" + encodeURIComponent(project.project_id) + "?chat=" + encodeURIComponent(chat.chat_id)); });
+            const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "⋯"; edit.className = "menu-trigger chat-menu-trigger";
+            edit.addEventListener("click", (event) => { event.stopPropagation(); openItemMenu(edit, [{ label: "重命名", action: async () => { const next = window.prompt("请输入新的 Chat 名称", chat.title); if (next?.trim()) { await requestJson("/api/chat/chats/" + encodeURIComponent(chat.chat_id), { method: "PATCH", body: JSON.stringify({ title: next.trim() }) }); loadEditableProjectSidebar(); } } }, { label: "删除 Chat", danger: true, action: async () => { if (window.confirm("确定删除这个 Chat 吗？")) { await requestJson("/api/chat/chats/" + encodeURIComponent(chat.chat_id), { method: "DELETE" }); loadEditableProjectSidebar(); } } }]); });
+            item.append(edit); group.append(item);
+          });
         } catch (_error) {}
         holder.append(group);
       }
       if (!(body.projects || []).length) holder.innerHTML = '<p class="sidebar-empty">暂无项目</p>';
     } catch (_error) {}
   }
-  function openMemoryDrawer() { const drawer = byId("memory-sidebar"); drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false"); byId("drawer-backdrop").classList.remove("hidden"); }
+  function openMemoryDrawer() { const drawer = byId("memory-sidebar"); renderActiveMemoryTab(); drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false"); byId("drawer-backdrop").classList.remove("hidden"); }
   function closeMemoryDrawer() { const drawer = byId("memory-sidebar"); drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); byId("drawer-backdrop").classList.add("hidden"); }
   const welcomeTemplate = byId("chat-welcome")?.cloneNode(true);
   function bindWelcomeCards() {
@@ -1511,6 +1665,7 @@
   function startBlankChat(projectId = null) {
     chatState.projectId = projectId;
     chatState.taskId = null;
+    chatState.chatId = null;
     chatState.nonProjectId = null;
     if (!projectId) state.project = null;
     chatState.agentKey = "ag01";
@@ -1529,6 +1684,7 @@
     chatInput.focus();
   }
   byId("memory-trigger").addEventListener("click", openMemoryDrawer); byId("memory-button").addEventListener("click", openMemoryDrawer); byId("memory-close").addEventListener("click", closeMemoryDrawer); byId("memory-cancel").addEventListener("click", closeMemoryDrawer); byId("drawer-backdrop").addEventListener("click", closeMemoryDrawer);
+  document.querySelectorAll("[data-memory-tab]").forEach((button) => button.addEventListener("click", () => { state.memoryTab = button.dataset.memoryTab || "project"; renderActiveMemoryTab(); }));
   byId("memory-apply").addEventListener("click", () => { renderComposerContext(); closeMemoryDrawer(); showMessage(state.selectedContext.size ? ("已应用 " + state.selectedContext.size + " 项资料。") : "已清除本条消息的资料选择。"); });
   byId("standalone-ag03-save-toggle").addEventListener("change", async () => {
     const enabled = byId("standalone-ag03-save-toggle").checked;
@@ -1611,8 +1767,11 @@
     let attachments = [];
     try { attachments = await readPendingAttachments(); } catch (_error) { showMessage("附件读取失败，请确认文件可读后重试。", true); state.chatSending = false; setSendLoading(false); return; }
     const displayPrompt = attachments.length ? `${prompt}\n\n附件：${attachments.map((item) => item.name).join("、")}` : prompt;
-    if (!state.project && !chatState.nonProjectId) createNonProjectChat(prompt);
-    if (state.project && !chatState.taskId) {
+    // An independent AG03 run does not write AgentTrace or ProjectMemory, but
+    // it is still a user-visible conversation.  Create its ordinary server
+    // Chat before invoking AG03 so a refresh can restore the visible exchange.
+    try { await ensureServerChat(); } catch (_error) { showMessage("Chat 创建失败，请稍后重试。", true); state.chatSending = false; setSendLoading(false); return; }
+    if (state.project && !chatState.taskId && !chatState.chatId) {
       const task = await createWorkspaceTask(chatState.agentKey, prompt);
       if (!task?.task_id) { showMessage("Chat 创建失败，请稍后重试。", true); state.chatSending = false; setSendLoading(false); return; }
       chatState.taskId = task.task_id;
@@ -1625,6 +1784,7 @@
     byId("task-prompt").value = prompt + attachmentContext; byId("agent-selector").value = chatState.agentKey;
     pendingAttachments = []; byId("attachment-input").value = ""; byId("composer-context-chips").querySelectorAll(".attachment-chip").forEach((node) => node.remove());
     if (standaloneRequest) {
+      standaloneRequest.chat_id = chatState.chatId;
       const body = await runAgentRequest("AG03 独立验证", "/api/projects/standalone-agent-runs/ag03", { method: "POST", body: JSON.stringify(standaloneRequest) });
       if (body) {
         const content = body.summary_text || "AG03 独立结果验证已处理。";
@@ -1642,18 +1802,52 @@
       return;
     }
     const specialist = shouldRunSpecialist(chatState.agentKey, prompt);
-    if (!state.project || !specialist) {
-      const body = await runAgentRequest("Spark Ultra", "/api/chat/complete", { method: "POST", body: JSON.stringify({ message: prompt, agent_key: chatState.agentKey, project_id: state.project?.project_id || null, task_id: chatState.taskId, context_refs: [...state.selectedContext], attachments }) });
-      if (body) { const content = body.content || "已收到。"; appendChatAssistant(content, "Spark Ultra", { response_status: "success" }); await persistChatMessage("assistant", content); if (chatState.taskId) await saveWorkspaceTaskResult({ task_id: chatState.taskId }, { agent_title: "Spark Ultra", summary_text: content, response_status: "success" }); }
-      else if (!state.lastRequestWasCancelled) { const content = "消息处理失败，请稍后重试。"; appendChatMessage("assistant", content, "Spark Ultra"); await persistChatMessage("assistant", content).catch(() => null); }
-      return;
+    const target = specialist ? "specialist" : "spark";
+    const body = await runAgentRequest(specialist ? agentLabels[chatState.agentKey] : "Spark Ultra", `/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run`, { method: "POST", body: JSON.stringify({ message: prompt, context_refs: [...state.selectedContext], attachments, execution_target: target }) });
+    if (body) {
+      if (target === "spark") {
+        if (body.error) {
+          const failureText = sparkFailureLabel(body);
+          showMessage(`${failureText}，请稍后重试。`, true);
+          // Keep failures visible in the conversation instead of hiding them only
+          // in the transient status banner.  The backend allow-lists the category
+          // and status; no provider response body is rendered or persisted here.
+          appendChatMessage("assistant", `${failureText}。`, "Spark Ultra · 未完成");
+        } else {
+          const content = body.content;
+          if (typeof content !== "string" || !content.trim()) {
+            showMessage("Spark 未返回可用内容，请查看请求状态后重试。", true);
+          } else {
+            appendChatAssistant(content, "Spark Ultra", { response_status: "success" });
+          }
+        }
+      } else {
+        const content = body.summary_text || "专业 Agent 已返回结构化结果。";
+        appendChatAssistant(content, agentLabels[chatState.agentKey], body);
+        if (state.project) { await refreshPendingUpdates(state.project.project_id); await refreshProject(state.project.project_id); }
+      }
+    } else if (!state.lastRequestWasCancelled) {
+      const content = "消息处理失败，请稍后重试。";
+      appendChatMessage("assistant", content, target === "spark" ? "Spark Ultra" : agentLabels[chatState.agentKey]);
     }
-    byId("run-selected-agent").click();
   });
   const savedTitle = localStorage.getItem("zhiyan-chat-title:" + (chatState.projectId || "default"));
   if (savedTitle) byId("chat-title").textContent = savedTitle;
   const pendingAgent = sessionStorage.getItem("zhiyan-pending-agent");
   if (pendingAgent && agentLabels[pendingAgent]) { chatState.agentKey = pendingAgent; sessionStorage.removeItem("zhiyan-pending-agent"); }
-  loadEditableProjectSidebar(); renderNonProjectChats(); updateChatHeader(); renderComposerContext(); renderExistingTaskMessages();
-  if (chatState.nonProjectId) { const initialChat = getNonProjectChats().find((chat) => chat.id === chatState.nonProjectId); if (initialChat) openNonProjectChat(initialChat); else startBlankChat(null); }
+  loadEditableProjectSidebar(); renderNonProjectChats(); loadServerChats(); updateChatHeader(); renderComposerContext(); renderExistingTaskMessages();
+  if (chatState.chatId) {
+    requestJson(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}`).then((body) => {
+      const chat = body.chat;
+      chatState.agentKey = chat.agent_key;
+      chatState.projectId = chat.project_id;
+      byId("chat-title").textContent = chat.title;
+      if (chat.project_id) return refreshProject(chat.project_id).then(() => loadChatHistory());
+      updateChatHeader();
+      return loadChatHistory();
+    }).catch(() => startBlankChat(null));
+  } else if (chatState.nonProjectId) {
+    const initialChat = getNonProjectChats().find((chat) => chat.id === chatState.nonProjectId);
+    if (initialChat) openNonProjectChat(initialChat); else startBlankChat(null);
+  }
 })();
