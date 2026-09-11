@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     app_env: Literal["dev", "release"] = Field(default="dev", validation_alias="APP_ENV")
     log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
     database_url: str = Field(default="sqlite:///data/zhiyan.db", validation_alias="DATABASE_URL")
+    file_storage_root: Path = Field(default=PROJECT_ROOT / "data" / "uploads", validation_alias="FILE_STORAGE_ROOT")
+    max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1, validation_alias="MAX_UPLOAD_BYTES")
 
     xingchen_workflow_api_base: str | None = Field(default=None, validation_alias="XINGCHEN_WORKFLOW_API_BASE")
     xingchen_api_key: str | None = Field(default=None, validation_alias="XINGCHEN_API_KEY", repr=False)
@@ -42,6 +44,12 @@ class Settings(BaseSettings):
         default=120, ge=1, validation_alias="XINGCHEN_READ_TIMEOUT_SECONDS"
     )
     xingchen_max_retries: int = Field(default=1, ge=0, validation_alias="XINGCHEN_MAX_RETRIES")
+    ag01_execution_timeout_seconds: int = Field(default=600, ge=1, validation_alias="AG01_EXECUTION_TIMEOUT_SECONDS")
+    # The published AG02 workflow has an observed complete-input duration of
+    # about 144 seconds; leave enough budget for a project-context run.
+    ag02_execution_timeout_seconds: int = Field(default=240, ge=1, validation_alias="AG02_EXECUTION_TIMEOUT_SECONDS")
+    ag03_execution_timeout_seconds: int = Field(default=480, ge=1, validation_alias="AG03_EXECUTION_TIMEOUT_SECONDS")
+    ag04_execution_timeout_seconds: int = Field(default=360, ge=1, validation_alias="AG04_EXECUTION_TIMEOUT_SECONDS")
 
     spark_api_base: str | None = Field(default=None, validation_alias="SPARK_API_BASE")
     spark_router_api_password: str | None = Field(

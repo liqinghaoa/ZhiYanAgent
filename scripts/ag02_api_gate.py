@@ -90,7 +90,8 @@ def build_agent_request() -> AgentRequest:
                 "sample_unit": "image",
                 "data_status": "deidentified_demo_only",
             },
-            "existing_baselines": [],
+            "existing_baselines": ["U-Net", "Attention U-Net"],
+            "evaluation_metrics": ["Dice", "HD95"],
             "available_resources": ["single_gpu_demo_environment"],
             "research_constraints": ["仅使用脱敏演示数据", "关键比较需可复现"],
             "required_outputs": [

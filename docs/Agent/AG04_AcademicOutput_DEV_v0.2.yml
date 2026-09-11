@@ -1,5 +1,5 @@
 flowMeta:
-  name: AG04_AcademicOutput
+  name: AG04_AcademicOutput_DEV_v0.2
   description: AG04
   avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/9160e595-909d-4834-b9cc-875baebfcf3a/1768290621275/6%402x.png
   avatarColor: '#FFEAD5'
@@ -587,6 +587,7 @@ flowData:
               "figure_captions",
               "table_captions",
               "citation_audit",
+              "faithfulness_report",
               "terminology_audit"
           }
 
@@ -2253,7 +2254,7 @@ flowData:
                       base_project_version or 0
                   ),
                   "agent_id": "AG04_AcademicOutput",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": resolve_task_type(errors_json),
                   "status": status,
                   "summary_text": summary,
@@ -11798,6 +11799,7 @@ flowData:
           def artifact_type(kind):
               return {"paper_outline": "paper_outline", "figure_caption": "figure_caption",
                       "table_caption": "table_caption", "citation_audit": "citation_audit",
+                      "faithfulness_report": "faithfulness_report",
                       "terminology_audit": "terminology_audit"}.get(kind, "section_draft")
 
 
@@ -11837,7 +11839,7 @@ flowData:
                                     "content_type": "json", "summary": "AG04生成的AI辅助学术材料，必须经人工复核后使用",
                                     "content": None, "structured_data": {"academic_material": material},
                                     "file_ref": None, "source_agent": "AG04_AcademicOutput",
-                                    "source_agent_version": "0.1.0-dev", "object_status": "draft",
+                                    "source_agent_version": "0.2.0-dev", "object_status": "draft",
                                     "confirmation_status": "pending_user", "evidence_ids": material["evidence_ids"],
                                     "created_at": created_at, "version": 1})
 
@@ -11856,6 +11858,41 @@ flowData:
               for field, kind, title in [("citation_audit", "citation_audit", "引用真实性与支持关系审计"), ("terminology_audit", "terminology_audit", "术语一致性审计")]:
                   if isinstance(draft.get(field), list) and draft[field]:
                       add(kind, title, dumps(draft[field]), bundle.get("selected_source_ids"), bundle.get("evidence_ids"))
+              audited_materials = list(materials)
+              materials_with_source = sum(1 for item in audited_materials if item.get("source_object_ids"))
+              unsupported_claim_count = len(audited_materials) - materials_with_source
+              citation_items = draft.get("citation_audit", []) if isinstance(draft.get("citation_audit"), list) else []
+              verified_statuses = {"verified", "supported", "confirmed", "not_required"}
+              unverified_citation_count = sum(
+                  1 for item in citation_items
+                  if not isinstance(item, dict)
+                  or str(item.get("status") or item.get("verification_status") or item.get("audit_status") or "").strip().lower()
+                  not in verified_statuses
+              )
+              source_coverage = round(
+                  float(materials_with_source) / len(audited_materials), 4
+              ) if audited_materials else 0.0
+              report_status = "failed" if unsupported_claim_count else (
+                  "warning" if unverified_citation_count else "passed"
+              )
+              faithfulness_report = {
+                  "report_id": "FTH-AG04-{}".format(stamp),
+                  "status": report_status,
+                  "material_count": len(audited_materials),
+                  "materials_with_source_count": materials_with_source,
+                  "unsupported_claim_count": unsupported_claim_count,
+                  "unverified_citation_count": unverified_citation_count,
+                  "source_coverage": source_coverage,
+                  "checks": [
+                      {"check": "confirmed_source_gate", "status": "passed", "detail": "N02已限制为允许状态的已选来源对象。"},
+                      {"check": "material_source_linkage", "status": "failed" if unsupported_claim_count else "passed", "detail": "正文、提纲和图表说明按source_object_ids复核。"},
+                      {"check": "citation_verification", "status": "warning" if unverified_citation_count else "passed", "detail": "待核验或占位引用必须由作者人工确认。"},
+                      {"check": "knowledge_base_boundary", "status": "passed", "detail": "KB02仅作为D_unverified写作规范证据，不作为项目事实来源。"},
+                  ],
+                  "requires_human_review": True,
+              }
+              add("faithfulness_report", "来源忠实度报告", dumps(faithfulness_report),
+                  bundle.get("selected_source_ids"), bundle.get("evidence_ids"))
               try:
                   version = max(int(base_project_version), 1)
               except (TypeError, ValueError):
@@ -12163,7 +12200,7 @@ flowData:
                       base_project_version or 0
                   ),
                   "agent_id": "AG04_AcademicOutput",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": "academic_output",
                   "status": str(
                       status or "partial_success"
@@ -12518,7 +12555,7 @@ flowData:
                       base_project_version or 0
                   ),
                   "agent_id": "AG04_AcademicOutput",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": "academic_output",
                   "status": status,
                   "summary_text": summary,
@@ -12872,7 +12909,7 @@ flowData:
                       base_project_version or 0
                   ),
                   "agent_id": "AG04_AcademicOutput",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": "academic_output",
                   "status": status,
                   "summary_text": summary,

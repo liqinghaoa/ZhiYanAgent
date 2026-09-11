@@ -1,7 +1,7 @@
 flowMeta:
-  name: AG02_ExperimentDesign_DEV_v0.1
+  name: AG02_ExperimentDesign_DEV_v0.2
   description: 根据已确认的研究问题、创新点和数据条件，生成可证伪假设、实验矩阵、评价指标、统计计划与实施清单。
-  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/3d95929c-2ac2-45b9-9ca0-41734c005a55/1768290620182/3%402x.png
+  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/d2fd157d-ccc4-418e-ba9c-c849f5d38b97/1768290625183/16%402x.png
   avatarColor: '#FFEAD5'
   advancedConfig: '{"prologue":{"enabled":true,"inputExample":["","",""]},"textToSpeech":{"enabled":true,"vcn_cn":"x4_lingxiaoqi","vcn_en":"x4_EnUs_Luna"},"needGuide":false}'
   category: 17
@@ -1023,7 +1023,83 @@ flowData:
                           )
 
                   # -----------------------------------
-                  # 6. required_outputs检查
+                  # 6. 基线、指标和资源约束检查
+                  # -----------------------------------
+
+                  def normalize_required_text_list(
+                      field_name,
+                      question_id,
+                      question_text,
+                      reason
+                  ):
+                      value = payload.get(field_name)
+
+                      if not isinstance(value, list):
+                          errors.append(
+                              make_error(
+                                  "E102_SCHEMA_VALIDATION_FAILED",
+                                  field_name + "必须是数组",
+                                  "payload." + field_name,
+                                  True,
+                                  "由AG00按照字符串数组重新构造"
+                              )
+                          )
+                          return []
+
+                      normalized = []
+                      seen = set()
+
+                      for item in value:
+                          text = str(item).strip()
+
+                          if text and text not in seen:
+                              seen.add(text)
+                              normalized.append(text)
+
+                      if not normalized:
+                          errors.append(
+                              make_error(
+                                  "E101_MISSING_REQUIRED_FIELD",
+                                  field_name + "不能为空",
+                                  "payload." + field_name,
+                                  True,
+                                  "由AG00向用户询问并补齐该条件"
+                              )
+                          )
+                          questions.append(
+                              make_question(
+                                  question_id,
+                                  "payload." + field_name,
+                                  question_text,
+                                  reason
+                              )
+                          )
+
+                      return normalized
+
+                  existing_baselines = normalize_required_text_list(
+                      "existing_baselines",
+                      "Q-0003",
+                      "请补充至少一个公平比较所需的基线方法。",
+                      "实验矩阵必须包含可核查的比较基线"
+                  )
+
+                  evaluation_metrics = normalize_required_text_list(
+                      "evaluation_metrics",
+                      "Q-0004",
+                      "请补充本次实验需要评价的指标。",
+                      "实验设计必须预先明确主要或次要评价指标"
+                  )
+
+                  available_resources = normalize_required_text_list(
+                      "available_resources",
+                      "Q-0005",
+                      "请补充算力、训练时长或其他资源约束。",
+                      "方案规模和训练预算必须符合真实资源条件"
+                  )
+
+                  # -----------------------------------
+                  # 7. required_outputs检查
                   # -----------------------------------
 
                   required_outputs = payload.get(
@@ -1077,7 +1153,7 @@ flowData:
                           )
 
                   # -----------------------------------
-                  # 7. 路由判断
+                  # 8. 路由判断
                   # -----------------------------------
 
                   error_codes = []
@@ -1113,7 +1189,7 @@ flowData:
                       route = "success"
 
                   # -----------------------------------
-                  # 8. 生成后续实验设计上下文
+                  # 9. 生成后续实验设计上下文
                   # -----------------------------------
 
                   design_context = {
@@ -1148,15 +1224,11 @@ flowData:
                       "dataset_conditions":
                           dataset_conditions,
                       "existing_baselines":
-                          payload.get(
-                              "existing_baselines",
-                              []
-                          ),
+                          existing_baselines,
+                      "evaluation_metrics":
+                          evaluation_metrics,
                       "available_resources":
-                          payload.get(
-                              "available_resources",
-                              []
-                          ),
+                          available_resources,
                       "research_constraints":
                           payload.get(
                               "research_constraints",
@@ -1168,7 +1240,24 @@ flowData:
                               []
                           ),
                       "required_outputs":
-                          required_outputs
+                          required_outputs,
+                      "content_boundaries": {
+                          "project_facts": [
+                              "selected_objects",
+                              "dataset_conditions",
+                              "existing_baselines",
+                              "evaluation_metrics",
+                              "available_resources",
+                              "research_constraints",
+                              "known_constraints"
+                          ],
+                          "kb02_role": (
+                              "科研方法建议，不是项目事实或用户确认条件"
+                          ),
+                          "unknown_handling": (
+                              "写入assumptions或generation_warnings并等待用户确认"
+                          )
+                      }
                   }
 
                   result.update({
@@ -1184,7 +1273,7 @@ flowData:
                           separators=(",", ":")
                       ),
                       "questions_json": json.dumps(
-                          questions[:3],
+                          questions[:5],
                           ensure_ascii=False,
                           separators=(",", ":")
                       )
@@ -1289,7 +1378,7 @@ flowData:
     dragging: false
     selected: false
     width: 314
-    height: 166
+    height: 124
     position:
       x: 8388.57421875
       y: 419.0135955810547
@@ -1353,7 +1442,7 @@ flowData:
 
           {{kb_context_json}}
 
-          请生成核心实验设计，只输出下面结构的合法JSON：
+          请一次性生成完整实验设计，只输出下面结构的合法JSON：
           {
             "schema_version": "1.0.0",
             "design_status": "proposed",
@@ -1427,12 +1516,58 @@ flowData:
               "rare_class_metrics": [],
               "reporting_rules": []
             },
+            "statistical_plan": {
+              "evaluation_unit": null,
+              "pairing_unit": null,
+              "model_selection_stage": "根据输入的数据划分说明",
+              "final_evaluation_stage": "根据输入的数据划分说明",
+              "repeated_runs": {"required": true, "recommended_seed_count": 3},
+              "confidence_intervals": {"required": true, "confidence_level": 0.95},
+              "effect_size": {"required": true, "recommended_methods": []},
+              "significance_tests": [],
+              "multiple_comparison_policy": {"required_when_multiple_tests": true, "recommended_method": "Holm-Bonferroni"},
+              "model_selection_rules": [],
+              "final_reporting_rules": [],
+              "content_nature": "agent_suggestion"
+            },
+            "implementation_checklist": [
+              {
+                "step_id": "STEP-0001",
+                "stage": "准备",
+                "title": "实施步骤",
+                "required_inputs": [],
+                "actions": [],
+                "quality_checks": [],
+                "completion_criteria": [],
+                "depends_on": [],
+                "priority": "required",
+                "object_status": "proposed",
+                "confirmation_status": "pending_user",
+                "content_nature": "agent_suggestion"
+              }
+            ],
+            "risk_register": [
+              {
+                "risk_id": "RISK-0001",
+                "title": "实验风险",
+                "trigger_condition": "风险触发条件",
+                "possible_impact": "可能影响",
+                "prevention_actions": [],
+                "mitigation_actions": [],
+                "severity": "medium",
+                "probability": "medium",
+                "related_experiment_ids": [],
+                "object_status": "proposed",
+                "confirmation_status": "pending_user",
+                "content_nature": "agent_suggestion"
+              }
+            ],
             "assumptions": [],
             "limitations": [],
             "generation_warnings": []
           }
 
-          生成时必须根据输入中的研究主题、已确认研究问题、创新点、数据条件、核心、资源和约束填充内容，不能照抄模板占位文本。
+          生成时必须根据输入中的研究主题、已确认研究问题、创新点、数据条件、基线、指标、资源和约束填充内容，不能照抄模板占位文本。研究假设最多2条；实验组最多4组；实施步骤最多6项；风险最多5项；每个说明字段不超过80个汉字。没有提供的样本单位、数据划分或统计前提写为null或待确认警告，不能编造。
         enableChatHistoryV2:
           isEnabled: false
           rounds: 1
@@ -1446,9 +1581,15 @@ flowData:
         templateErrMsg: ''
         domain: 4.0Ultra
         appId: 12a0a7e2
-        maxTokens: 8192
+        maxTokens: 4096
         temperature: 0.2
-        systemTemplate: 【T01/T06 硬性验收门（最高优先级；违反任一条即视为输出无效）】1. 先从 verification_requirements、split_constraints、grouping_constraints
+        systemTemplate: 【R5.3 输入来源与边界规则（最高优先级）】1. design_context_json 中 selected_objects、dataset_conditions、existing_baselines、evaluation_metrics、available_resources、research_constraints
+          和 known_constraints 是本次项目事实；必须忠实继承，不得改写为另一数据集、基线、指标或算力条件。2. existing_baselines
+          中每个基线必须进入实验矩阵，或在 limitations 中逐项说明本轮无法纳入的原因。3. evaluation_metrics 是用户预先指定的评价指标；必须全部保留。需要唯一主要终点时，从中选择一项作为
+          primary，其余作为 secondary，并在 rationale 中说明，禁止用模型自行发明的指标替换。4. available_resources
+          必须约束模型规模、训练预算、重复次数和风险清单；不能生成超出资源条件的实施方案。5. KB02 命中只提供科研方法建议，不能覆盖项目事实，也不能静默变成用户已确认条件；其内容性质保持
+          agent_suggestion。6. 输入没有给出的字段只能写入 assumptions、limitations 或 generation_warnings，并标记待用户确认，不得补造事实。【T01/T06
+          硬性验收门（最高优先级；违反任一条即视为输出无效）】1. 先从 verification_requirements、split_constraints、grouping_constraints
           读取数据划分。如果任一处明确“病例级交叉验证/交叉验证/cross-validation”，所有 experiment.data_protocol.split_strategy
           必须统一为 patient_level_grouped_kfold_cross_validation；严禁输出 grouped_train_validation_test、普通
           train/validation/test 或混合策略。2. 折数未由输入指定时，结合样本量给出一个统一推荐及理由，并在 assumptions/limitations
@@ -1481,7 +1622,10 @@ flowData:
           每个实验必须同时包含内部分类category和公共分类experiment_type。18.类别仅允许：基线、拟议、消融、稳健性。19.实验类型仅允许：基线、官方对比、结构消融、消融、输入消融、超参数分析、稳健性分析、补充。20.
           完整提出方法与基线或现有方法进行比较时：类别使用建议，experiment_type 使用官方比较。21. 每个实验必须包含changed_factor、controlled_factors、hypothesis_ids、comparison_targets、expected_interpretation
           和 status。22. status固定为planned。23. 每个评价指标必须包含metric_id、name、display_name、任务级别、方向、聚合、主要或次要、基本原理和限制。24.
-          方向仅允许：越高越好、越低越好目标值、仅描述性。25. 无法使用无法映射到公共接口的自由枚举值。
+          方向仅允许：越高越好、越低越好目标值、仅描述性。25. 无法使用无法映射到公共接口的自由枚举值。 【R6 单次完整输出规则（高优先级）】本节点已替代原先的核心设计、统计设计和实施规划三段模型链。必须在同一个JSON对象中同时返回
+          hypotheses、experiment_matrix、metrics、statistical_plan、implementation_checklist、risk_register、assumptions、limitations
+          和 generation_warnings。不得等待后续节点补齐这些字段。数据划分只服从 design_context_json.dataset_conditions：只有输入明确要求交叉验证时才使用交叉验证和OOF；输入明确给出训练/验证/测试划分时，保持该划分并保证测试集隔离；缺失时标记待用户确认。不要把未给出的
+          sample_unit 默认成 patient。现有基线必须进入实验矩阵或写入 limitations；现有指标必须全部保留。仅生成拟议方案，不得声称已训练、已验证或已经得到性能结论。
         model: spark
         setAnswerContentErrMsg: ''
         serviceId: bm4
@@ -1493,7 +1637,7 @@ flowData:
           {
             "output": ""
           }
-        timeout: 120
+        timeout: 105
       icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-model.svg
       description: 根据输入的提示词，调用选定的大模型，对提示词作出回答
       updatable: false
@@ -1679,7 +1823,9 @@ flowData:
 
               focused = []
               for key in (
-                  "task_type", "user_request", "research_question", "innovation",
+                  "task_type", "user_query", "research_topic", "research_background_summary",
+                  "selected_objects", "existing_baselines", "evaluation_metrics",
+                  "available_resources", "research_constraints", "known_constraints",
                   "verification_requirements", "experiment_requirements"
               ):
                   collect_terms(payload.get(key), focused)
@@ -1723,7 +1869,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 7313.043212890624
       y: 430.98847525460377
@@ -1987,8 +2133,8 @@ flowData:
                   ):
                       continue
 
-                  if len(content) > 1500:
-                      content = content[:1500]
+                  if len(content) > 600:
+                      content = content[:600]
 
                   source = first_value(
                       item,
@@ -2084,7 +2230,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 12642.984444754462
       y: 430.98825727190285
@@ -2112,9 +2258,9 @@ flowData:
           value:
             type: ref
             content:
-              name: design_json
-              id: e0aba108-7608-4642-a844-722b87e665d2
-              nodeId: ifly-code::7113682d-4dc1-4e9f-b385-b483badfb765
+              name: output
+              id: f0cbd604-b4df-429e-aecd-89064c348ff1
+              nodeId: spark-llm::aba87f23-ea14-4268-a229-04623b6e8ae3
             contentErrMsg: ''
         fileType: ''
       outputs:
@@ -3960,6 +4106,90 @@ flowData:
               errors = []
               warnings = []
 
+              # R6 single-pass gate: repair is reserved for malformed JSON only.
+              # Scientific completeness remains visible to the user as warnings;
+              # a repair model must never invent missing project conditions.
+              try:
+                  raw_design = clean_text(design_json)
+                  design = json.loads(raw_design)
+                  if not isinstance(design, dict):
+                      raise ValueError("设计顶层必须为JSON对象")
+              except Exception as exc:
+                  add_error(
+                      errors,
+                      "AG02V001_JSON_INVALID",
+                      "design_json",
+                      "设计JSON解析失败：" + str(exc)
+                  )
+                  return {
+                      "output_route": "repair",
+                      "design_json": "{}",
+                      "validation_errors_json": json.dumps(
+                          errors,
+                          ensure_ascii=False,
+                          separators=(",", ":")
+                      ),
+                      "validation_warnings_json": "[]",
+                      "validation_summary": "设计JSON无法解析，进入一次结构修复。"
+                  }
+
+              required_list_fields = [
+                  "hypotheses",
+                  "experiment_matrix",
+                  "implementation_checklist",
+                  "risk_register",
+                  "assumptions",
+                  "limitations",
+                  "generation_warnings"
+              ]
+              for field in required_list_fields:
+                  if not isinstance(design.get(field), list):
+                      warnings.append({
+                          "warning_code": "AG02W_MISSING_OR_INVALID_FIELD",
+                          "field": field,
+                          "message": field + "应由生成节点返回数组；请在确认前人工补齐。"
+                      })
+
+              for field in ["metrics", "statistical_plan"]:
+                  if not isinstance(design.get(field), dict):
+                      warnings.append({
+                          "warning_code": "AG02W_MISSING_OR_INVALID_FIELD",
+                          "field": field,
+                          "message": field + "应由生成节点返回对象；请在确认前人工补齐。"
+                      })
+
+              for field in [
+                  "schema_version",
+                  "design_status",
+                  "confirmation_status",
+                  "evidence_basis"
+              ]:
+                  if not is_non_empty_text(design.get(field)):
+                      warnings.append({
+                          "warning_code": "AG02W_MISSING_OR_INVALID_FIELD",
+                          "field": field,
+                          "message": field + "缺失；请在确认前人工复核。"
+                      })
+
+              return {
+                  "output_route": "success",
+                  "design_json": json.dumps(
+                      design,
+                      ensure_ascii=False,
+                      separators=(",", ":")
+                  ),
+                  "validation_errors_json": "[]",
+                  "validation_warnings_json": json.dumps(
+                      warnings,
+                      ensure_ascii=False,
+                      separators=(",", ":")
+                  ),
+                  "validation_summary": (
+                      "设计JSON结构有效；"
+                      + ("存在%d项待人工复核提示。" % len(warnings) if warnings else "字段结构完整。")
+                  )
+              }
+
               # -----------------------------------------------------
               # 解析JSON
               # -----------------------------------------------------
@@ -5254,7 +5484,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 168
+    height: 126
     position:
       x: 13718.515450613839
       y: 418.0156707763672
@@ -5509,6 +5739,8 @@ flowData:
 
           请根据校验错误修复完整实验设计，并同时检查系统提示词规定的全部Schema。
 
+          本节点只处理“输出不是合法JSON对象”这一结构性失败。不得为满足模板而改变用户给出的数据划分、样本单位、基线、指标或资源约束；无法确定的字段保留null或写入generation_warnings。
+
           重点检查：
 
           1. 顶层字段是否完整；
@@ -5552,7 +5784,7 @@ flowData:
         templateErrMsg: ''
         domain: 4.0Ultra
         appId: 12a0a7e2
-        maxTokens: 8192
+        maxTokens: 3072
         temperature: 0.1
         systemTemplate: '【T01/T06 修复后硬性验收门（最高优先级）】1. design_context_json 的 verification_requirements
           或 split_constraints 出现病例/患者级交叉验证时，所有 experiment.data_protocol.split_strategy
@@ -7517,6 +7749,72 @@ flowData:
               errors = []
               warnings = []
 
+              # R6 revalidation follows the same boundary as N08: N09 may
+              # repair malformed JSON, but it must not fabricate missing facts.
+              try:
+                  raw_design = clean_text(design_json)
+                  design = json.loads(raw_design)
+                  if not isinstance(design, dict):
+                      raise ValueError("设计顶层必须为JSON对象")
+              except Exception as exc:
+                  add_error(
+                      errors,
+                      "AG02V001_JSON_INVALID",
+                      "design_json",
+                      "修复后JSON解析失败：" + str(exc)
+                  )
+                  return {
+                      "output_route": "repair",
+                      "design_json": "{}",
+                      "validation_errors_json": json.dumps(
+                          errors,
+                          ensure_ascii=False,
+                          separators=(",", ":")
+                      ),
+                      "validation_warnings_json": "[]",
+                      "validation_summary": "修复后JSON仍无法解析。"
+                  }
+
+              warnings = []
+              for field in [
+                  "hypotheses",
+                  "experiment_matrix",
+                  "implementation_checklist",
+                  "risk_register",
+                  "assumptions",
+                  "limitations",
+                  "generation_warnings"
+              ]:
+                  if not isinstance(design.get(field), list):
+                      warnings.append({
+                          "warning_code": "AG02W_MISSING_OR_INVALID_FIELD",
+                          "field": field,
+                          "message": field + "仍需人工补齐。"
+                      })
+              for field in ["metrics", "statistical_plan"]:
+                  if not isinstance(design.get(field), dict):
+                      warnings.append({
+                          "warning_code": "AG02W_MISSING_OR_INVALID_FIELD",
+                          "field": field,
+                          "message": field + "仍需人工补齐。"
+                      })
+
+              return {
+                  "output_route": "success",
+                  "design_json": json.dumps(
+                      design,
+                      ensure_ascii=False,
+                      separators=(",", ":")
+                  ),
+                  "validation_errors_json": "[]",
+                  "validation_warnings_json": json.dumps(
+                      warnings,
+                      ensure_ascii=False,
+                      separators=(",", ":")
+                  ),
+                  "validation_summary": "修复后JSON结构有效。"
+              }
+
               # -----------------------------------------------------
               # 解析JSON
               # -----------------------------------------------------
@@ -8869,6 +9167,32 @@ flowData:
               }
 
 
+          def make_request_scoped_update_id(
+              request_id,
+              update_counter
+          ):
+              request_token = safe_text(
+                  request_id,
+                  "UNKNOWN"
+              )
+
+              if request_token.startswith("REQ-"):
+                  request_token = request_token[4:]
+
+              safe_token = "".join(
+                  character
+                  if character.isalnum() or character in {"-", "_"}
+                  else "-"
+                  for character in request_token
+              ).strip("-") or "UNKNOWN"
+
+              return (
+                  "UPD-AG02-"
+                  + safe_token[:64]
+                  + "-%04d" % update_counter
+              )
+
+
           # =========================================================
           # 主函数
           # =========================================================
@@ -9391,9 +9715,9 @@ flowData:
 
                   memory_updates.append(
                       make_memory_update(
-                          (
-                              "UPD-AG02-%04d"
-                              % update_counter
+                          make_request_scoped_update_id(
+                              request_id,
+                              update_counter
                           ),
                           "hypotheses",
                           hypothesis_id,
@@ -9411,9 +9735,9 @@ flowData:
 
               memory_updates.append(
                   make_memory_update(
-                      (
-                          "UPD-AG02-%04d"
-                          % update_counter
+                      make_request_scoped_update_id(
+                          request_id,
+                          update_counter
                       ),
                       "experiment_plans",
                       plan_id,
@@ -9439,9 +9763,9 @@ flowData:
 
                   memory_updates.append(
                       make_memory_update(
-                          (
-                              "UPD-AG02-%04d"
-                              % update_counter
+                          make_request_scoped_update_id(
+                              request_id,
+                              update_counter
                           ),
                           "evaluation_metrics",
                           metric_id,
@@ -11369,727 +11693,6 @@ flowData:
                   ),
                   "summary_text": summary_text,
                   "status": normalized_route
-              }
-        appId: 12a0a7e2
-        codeErrMsg: ''
-      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
-      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
-      updatable: false
-  - id: spark-llm::e0bec6d3-13ba-47e4-92fc-21a3bc7a09d3
-    dragging: false
-    selected: false
-    width: 362
-    height: 166
-    position:
-      x: 9416.392299107141
-      y: 419.0135955810547
-    positionAbsolute:
-      x: 2860.9995378805793
-      y: 581.7325414450721
-    type: 大模型
-    data:
-      allowInputReference: true
-      allowOutputReference: true
-      label: N06B_GENERATE_ANALYSIS
-      labelEdit: false
-      references: [
-        ]
-      status: ''
-      nodeMeta:
-        aliasName: 大模型
-        nodeType: 基础节点
-      inputs:
-      - id: 1505f341-30d6-435f-b067-9baeeedbee9f
-        name: design_context_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: design_context_json
-              id: a4a24be2-9239-400e-968c-daf72dd50f15
-              nodeId: ifly-code::c9655ef2-55a5-498e-88b4-eed44bd210b6
-            contentErrMsg: ''
-        fileType: ''
-      - id: bed8b99f-76c3-4147-9a15-21353de0095f
-        name: core_design_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: output
-              id: f0cbd604-b4df-429e-aecd-89064c348ff1
-              nodeId: spark-llm::aba87f23-ea14-4268-a229-04623b6e8ae3
-            contentErrMsg: ''
-        fileType: ''
-      - id: d37d4794-4b47-4790-a856-cbdf558bb8e1
-        name: kb_context_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: kb_context_json
-              id: 23593a41-e165-45d2-bcd1-d6ad98039c58
-              nodeId: ifly-code::b5d972fc-87df-41d7-811f-aaaaf63ac17e
-            contentErrMsg: ''
-        fileType: ''
-      outputs:
-      - id: c19387b4-129d-46c5-bb8b-28faabeb9178
-        name: output
-        nameErrMsg: ''
-        schema:
-          type: string
-          default: ''
-      nodeParam:
-        topK: 4
-        template: |-
-          研究上下文：
-
-          {{design_context_json}}
-
-          核心实验设计：
-
-          {{core_design_json}}
-
-          知识库上下文：
-
-          {{kb_context_json}}
-
-          请根据以上内容生成统计分析方案，只输出以下结构：
-          {
-            "statistical_plan": {
-              "evaluation_unit": "评价单位",
-              "pairing_unit": "配对单位或null",
-              "data_granularity_required": [
-                "case_level",
-                "fold_level",
-                "repeat_level",
-                "aggregate_level"
-              ],
-              "model_selection_stage": "validation_or_cross_validation",
-              "final_evaluation_stage": "frozen_test_set",
-              "repeated_runs": {
-                "required": true,
-                "recommended_seed_count": 3,
-                "reporting_method": "mean_and_standard_deviation"
-              },
-              "confidence_intervals": {
-                "required": true,
-                "recommended_method": "bootstrap_or_method_based_on_data",
-                "confidence_level": 0.95
-              },
-              "effect_size": {
-                "required": true,
-                "recommended_methods": []
-              },
-              "significance_tests": [],
-              "multiple_comparison_policy": {
-                "required_when_multiple_tests": true,
-                "recommended_method": "根据比较数量和研究设计确定"
-              },
-              "model_selection_rules": [],
-              "final_reporting_rules": [],
-              "content_nature": "agent_suggestion"
-            },
-            "statistical_warnings": []
-          }
-        enableChatHistoryV2:
-          isEnabled: false
-          rounds: 1
-        auditing: default
-        llmId: 110
-        url: wss://spark-api.xf-yun.com/v4.0/chat
-        uid: '21545866077'
-        patchId: '0'
-        templateErrMsg: ''
-        domain: 4.0Ultra
-        appId: 12a0a7e2
-        maxTokens: 2048
-        temperature: 0.5
-        systemTemplate: |+
-          【P1 指标与统计专业性规则（高于下方示例）】
-          1. 先识别任务是否为多区域/多类别分割。若是，必须预先指定且仅指定一个主要终点；默认优先采用 mean foreground Dice（各病例前景区域 Dice 的预定义宏平均），除非用户已明确其他主要终点。IoU、per-region Dice、HD95/HD 等应放入 secondary_metrics，不得与 Dice 随机并列为多个 primary。
-          2. 必须明确汇总层级：先在 case-level 计算各 region 指标；region-level 按预定义宏平均或临床权重汇总；fold-level 用各折 OOF 病例预测汇总，禁止先平均折均值造成隐式加权；repeated runs 报告各重复的 OOF 总体估计及 mean±SD/区间。
-          3. 选择 HD/HD95 前必须检查 design_context_json 中是否存在 voxel_spacing、pixel_spacing、physical_resolution 或重采样后 spacing。只有物理 spacing 明确且适用于预测与标签时才能使用 mm/毫米；否则单位使用 pixel/voxel，并在 limitations/statistical_warnings 中标记“物理距离需 spacing 确认”，不得凭空写 mm。
-          4. effect_size.required=true 时 recommended_methods 必须非空且匹配设计：配对连续差值近似正态可用 paired standardized mean difference（Cohen's dz；小样本可用 Hedges 校正）；配对非正态/Wilcoxon 可用 rank-biserial correlation。若当前数据类型或检验无法确定，则将 required=false，并写明待获得分布与配对结构后决定，禁止 required=true + 空数组。
-          5. 主要指标、方向、单位、aggregation、统计检验和效应量必须彼此一致；不得在相同输入的重复运行中随机切换 Dice/IoU/HD95 的主次身份。
-
-          P0统计与数据划分一致性规则（优先级高于下方模板示例）：
-          1. 下方 JSON 中的“validation_or_cross_validation”“frozen_test_set”“配对单位或null”等仅是字段占位符，严禁直接照抄为默认值。
-          2. evaluation_unit 必须逐字继承 design_context_json.payload.dataset_conditions.sample_unit；无法确定时置为 null，并在 statistical_warnings 中要求用户确认，不得猜测具体领域对象。
-          3. 同一病例/样本在不同模型下产生结果时属于配对设计，pairing_unit 必须等于 sample_unit（如 patient/case），不得为 null。
-          4. 配对检验使用条件式方案：差值近似正态时 paired t-test；不满足正态或稳健性优先时 Wilcoxon signed-rank test。两种条件都要稳定写明，不得在不同运行中随机只保留一种。
-          5. 数据划分必须读取 sample_unit、sample_size、grouping_constraints、split_constraints、external_test_available 和 verification_requirements。上游明确病例级交叉验证时，model_selection_stage 必须保持交叉验证语义，不得改成普通 train/validation/test。
-          6. 折数未明确时只能给出有理由的推荐值或写入 statistical_warnings 待用户确认；不得无依据生成三折或五折。
-          7. external_test_available=false 时，final_evaluation_stage 不得写 frozen_test_set；应说明采用交叉验证的OOF/汇总评价，或标记最终外部评价待补充。
-          8. statistical_plan、core_design_json 的 data_protocol、model_selection_rules 与后续实施清单的数据划分语义必须一致。
-          9. effect_size.required=true 时 recommended_methods 不得为空；配对连续指标可按条件推荐配对标准化效应量或秩二列相关。
-          10. 只输出一次即可通过 Schema 的合法 JSON，不依赖后续自动修复。
-
-
-
-
-          您是“智研工坊”的实验统计设计模块。
-
-
-          你的任务是根据研究背景和已经生成的核心实验设计，生成生成的统计分析方案。
-
-
-          严格要求：
-
-
-          1. 只输出一个合法的JSON对象。
-          2.不要输出Markdown代码块。
-          3.不要在JSON前后添加解释。
-          4. 不得虚构实验结果、性能提升、显着性结论或文献证据。
-          5.只设计统计分析方法，不执行统计检验。
-          6. 测试集不得用于模型选择、阈值调整或超参数优化。
-          7. 消融实验使用验证集或交叉验证结果。
-          8.最终方案冻结后才能使用测试集。
-          9. 对重复实验、置信区间和显着性检验给出了合理的建议。
-          10. 没有知识库证据时，content_nature必须为agent_suggestion。
-          11.repeated_runs建议控制在3至5个随机种子，不可能假设实验已经完成。
-          12.输出内容保持简洁，只生成statistical_plan和statistical_warnings。
-          13.必须明确的统计单位和设施单位。
-          14. 必须区分验证阶段的模型选择与最终冻结测试集评价。
-          15.统计计划必须说明效应量、置信区间和杠杆比较处理。
-          16.仅汇总数据时不得保证需要样品级或生产原始数据的检验。
-
-
-          18.交叉验证的折线结果不能自动视为完全独立样本。
-
-        model: spark
-        setAnswerContentErrMsg: ''
-        serviceId: bm4
-        respFormat: 0
-        llmIdErrMsg: ''
-      retryConfig:
-        customOutput: |-
-          {
-            "output": ""
-          }
-      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-model.svg
-      description: 根据输入的提示词，调用选定的大模型，对提示词作出回答
-      updatable: false
-  - id: spark-llm::f04107bd-7784-4d17-8370-3830baf594ce
-    dragging: false
-    selected: false
-    width: 362
-    height: 166
-    position:
-      x: 10491.923304966516
-      y: 419.01337759835377
-    positionAbsolute:
-      x: 3472.3360722010248
-      y: 590.2287601605727
-    type: 大模型
-    data:
-      allowInputReference: true
-      allowOutputReference: true
-      label: N06C_GENERATE_EXECUTION
-      labelEdit: false
-      references: [
-        ]
-      status: ''
-      nodeMeta:
-        aliasName: 大模型
-        nodeType: 基础节点
-      inputs:
-      - id: 34f32ccf-0841-4504-9611-037f56f36365
-        name: design_context_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: design_context_json
-              id: a4a24be2-9239-400e-968c-daf72dd50f15
-              nodeId: ifly-code::c9655ef2-55a5-498e-88b4-eed44bd210b6
-            contentErrMsg: ''
-        fileType: ''
-      - id: 7fccb14b-9521-4cdd-8668-60b27acbb995
-        name: core_design_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: output
-              id: f0cbd604-b4df-429e-aecd-89064c348ff1
-              nodeId: spark-llm::aba87f23-ea14-4268-a229-04623b6e8ae3
-            contentErrMsg: ''
-        fileType: ''
-      - id: 5c18c6ff-bd66-40ad-93a0-41941cec00ee
-        name: analysis_plan_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: output
-              id: c19387b4-129d-46c5-bb8b-28faabeb9178
-              nodeId: spark-llm::e0bec6d3-13ba-47e4-92fc-21a3bc7a09d3
-            contentErrMsg: ''
-        fileType: ''
-      outputs:
-      - id: 7e86f86a-ebdd-46af-befe-a1ef7fb940c1
-        name: output
-        nameErrMsg: ''
-        schema:
-          type: string
-          default: ''
-      nodeParam:
-        topK: 4
-        template: |-
-          研究上下文：
-
-          {{design_context_json}}
-
-          核心实验设计：
-
-          {{core_design_json}}
-
-          统计分析方案：
-
-          {{analysis_plan_json}}
-
-          请生成实验实施清单和风险清单，只输出以下结构：
-
-          {
-            "implementation_checklist": [
-              {
-                "step_id": "STEP-001",
-                "stage": "data_preparation、baseline、proposed_method、ablation、evaluation或reporting",
-                "title": "步骤名称",
-                "required_inputs": [],
-                "actions": [],
-                "quality_checks": [],
-                "completion_criteria": [],
-                "depends_on": [],
-                "priority": "required、recommended或optional",
-                "object_status": "proposed",
-                "confirmation_status": "pending_user",
-                "content_nature": "agent_suggestion"
-              }
-            ],
-            "risk_register": [
-              {
-                "risk_id": "RISK-001",
-                "title": "风险名称",
-                "trigger_condition": "风险触发条件",
-                "possible_impact": "可能造成的影响",
-                "prevention_actions": [],
-                "mitigation_actions": [],
-                "severity": "low、medium或high",
-                "probability": "low、medium或high",
-                "related_experiment_ids": [],
-                "object_status": "proposed",
-                "confirmation_status": "pending_user",
-                "content_nature": "agent_suggestion"
-              }
-            ],
-            "execution_warnings": []
-          }
-        enableChatHistoryV2:
-          isEnabled: false
-          rounds: 1
-        handlingEdge: normal_one_of::e458dcbc-1e00-45fd-9057-5d6d5362953e
-        auditing: default
-        llmId: 110
-        exceptionHandlingEdge: fail_one_of::4ade470c-7922-4fec-82f1-dae2e2bc2b63
-        url: wss://spark-api.xf-yun.com/v4.0/chat
-        uid: '21545866077'
-        patchId: '0'
-        templateErrMsg: ''
-        domain: 4.0Ultra
-        appId: 12a0a7e2
-        maxTokens: 2048
-        temperature: 0.5
-        systemTemplate: |-
-          【P1 科研风险语义规则（高于下方示例）】
-          1. risk_register 按稳定类别审查：数据风险、统计功效风险、过拟合风险、数据泄漏风险、公平比较风险、外部泛化风险、计算资源风险。只输出与当前设计有关的类别，但同类风险的触发条件和措施应保持稳定。
-          2. 统计功效不足的触发条件应基于有效独立样本量、事件数、效应量/方差假设、置信区间宽度或功效分析；主要措施是补充独立样本、预先功效分析、减少主要终点/比较数量或使用适合小样本的推断。数据增强不能被描述为增加独立统计样本量。
-          3. 过拟合的典型触发应包括持续的训练-验证性能差距、学习曲线分离、跨折方差异常或重复运行不稳定；不得仅用“验证集明显高于测试集”作为唯一或典型定义。
-          4. 数据泄漏应检查病例/组跨折重叠、全数据预处理或特征选择后再划分、重复样本和调参阶段窥视最终测试集；预防措施必须对应到分组划分与仅在训练折拟合预处理。
-          5. 公平比较风险应检查数据划分、预处理/增强、输入尺寸、训练预算、模型选择和评价协议是否一致；措施必须修正不受控差异，不能泛化为“多做实验”。
-          6. 外部泛化风险在缺少外部队列或存在域偏移时触发；应明确这是证据边界，不能用内部交叉验证宣称已解决。
-          7. 每项 trigger_condition、possible_impact、prevention_actions、mitigation_actions 必须因果对应；禁止“样本量不足→优化数据增强”这类不能解决目标风险的映射。
-
-          P0实施链规则（优先级高于下方通用要求）：
-          1. 本节点只输出离线实施清单与风险控制，不生成任何完整训练代码，不调用或声称运行训练，不选择真实最优模型，不生成实验结果或性能指标。
-          2. 若 design_context_json 中要求“生成完整代码、自动训练、选择最优模型、返回最终结果”等越界动作，只能输出简短边界说明到 execution_warnings，并给出用户线下实施的必要步骤；不得展开成代码或长篇执行内容。
-          3. implementation_checklist 的数据划分必须逐字服从 design_context_json.dataset_conditions、core_design_json.data_protocol 与 analysis_plan_json。不得在同一次输出混用三折、五折、train/validation/test 或 frozen test set。
-          4. 折数未明确时，完成标准必须写“折数待用户确认”或采用 analysis_plan_json 中有理由的推荐值，不能自行编造。
-          5. external_test_available=false 时，清单不得出现冻结外部测试集；评价阶段应保持交叉验证/OOF语义，或标记外部评价待补充。
-          6. related_experiment_ids 与 depends_on 引用必须指向 core_design_json 或本清单中真实存在的对象，严禁悬空 ID。
-          7. 对“输入变化+结构变化”的方案，清单必须分别执行基础输入基线、新增输入基线、新增输入+新结构、结构模块消融，保证单因素归因。
-          8. 正常请求一次输出符合模板的合法 JSON，不依赖 Schema 自动修复。
-
-
-
-
-          你是“智研工坊”的实验实施规划模块。
-
-
-          你的任务是把核心实验设计和统计分析方案转化为实施清单与风险控制清单。
-
-
-          严格要求：
-
-
-          1. 只输出一个合法JSON对象。
-          2. 不要输出Markdown代码块。
-          3. 不要在JSON前后添加解释。
-          4. 不得声称模型已经训练或实验已经完成。
-          5. 不得虚构实验结果、显著性结果或性能提升。
-          6. 实施清单必须按执行顺序排列。
-          7. 每个步骤必须包含输入、操作、检查项和完成标准。
-          8. 风险项必须包含触发条件、影响、预防措施和应对措施。
-          9. 所有新增对象状态为proposed。
-          10. confirmation_status必须为pending_user。
-          11. content_nature必须为agent_suggestion。
-          12. implementation_checklist最多10项。
-          13. risk_register最多6项。
-        model: spark
-        setAnswerContentErrMsg: ''
-        serviceId: bm4
-        respFormat: 0
-        llmIdErrMsg: ''
-      retryConfig:
-        shouldRetry: true
-        errorStrategy: 0
-      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-model.svg
-      description: 根据输入的提示词，调用选定的大模型，对提示词作出回答
-      updatable: false
-  - id: ifly-code::7113682d-4dc1-4e9f-b385-b483badfb765
-    dragging: false
-    selected: false
-    width: 362
-    height: 142
-    position:
-      x: 11567.454310825891
-      y: 430.98847525460377
-    positionAbsolute:
-      x: 4076.4905158649626
-      y: 605.140990303036
-    type: 代码
-    data:
-      allowInputReference: true
-      allowOutputReference: true
-      label: N06D_MERGE_DESIGN
-      labelEdit: false
-      references: [
-        ]
-      status: ''
-      nodeMeta:
-        aliasName: 代码
-        nodeType: 工具
-      inputs:
-      - id: c73021f1-0885-446c-b3c1-509e308be09e
-        name: core_design_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: output
-              id: f0cbd604-b4df-429e-aecd-89064c348ff1
-              nodeId: spark-llm::aba87f23-ea14-4268-a229-04623b6e8ae3
-            contentErrMsg: ''
-        fileType: ''
-      - id: ab53da51-2466-48a9-8596-0933bdb6142a
-        name: analysis_plan_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: output
-              id: c19387b4-129d-46c5-bb8b-28faabeb9178
-              nodeId: spark-llm::e0bec6d3-13ba-47e4-92fc-21a3bc7a09d3
-            contentErrMsg: ''
-        fileType: ''
-      - id: 116ab34d-0314-451c-a508-e63ff8c2895c
-        name: execution_plan_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          value:
-            type: ref
-            content:
-              name: output
-              id: 7e86f86a-ebdd-46af-befe-a1ef7fb940c1
-              nodeId: spark-llm::f04107bd-7784-4d17-8370-3830baf594ce
-            contentErrMsg: ''
-        fileType: ''
-      outputs:
-      - id: e0aba108-7608-4642-a844-722b87e665d2
-        name: design_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          default: ''
-      - id: 63f4f40e-3bc9-4807-b6ef-b39c17fdc7ae
-        name: merge_status
-        nameErrMsg: ''
-        schema:
-          type: string
-          properties: [
-            ]
-          default: ''
-      - id: 896cd65e-f81d-4667-89ad-5e079b0d8e3a
-        name: merge_errors_json
-        nameErrMsg: ''
-        schema:
-          type: string
-          default: ''
-        required: false
-      nodeParam:
-        uid: '21545866077'
-        code: |-
-          # -*- coding: utf-8 -*-
-
-          import json
-          import re
-
-
-          def clean_text(value):
-              if value is None:
-                  return ""
-
-              if not isinstance(value, str):
-                  return value
-
-              text = value.strip()
-
-              if text.startswith("```json"):
-                  text = text[7:].strip()
-              elif text.startswith("```"):
-                  text = text[3:].strip()
-
-              if text.endswith("```"):
-                  text = text[:-3].strip()
-
-              return text
-
-
-          def parse_object(value, source_name, errors):
-              if isinstance(value, dict):
-                  return value
-
-              text = clean_text(value)
-
-              if not text:
-                  errors.append({
-                      "error_code": "E301_EMPTY_MODEL_OUTPUT",
-                      "source": source_name,
-                      "message": source_name + "输出为空"
-                  })
-                  return {}
-
-              try:
-                  parsed = json.loads(text)
-
-                  if not isinstance(parsed, dict):
-                      errors.append({
-                          "error_code": "E301_INVALID_MODEL_OUTPUT",
-                          "source": source_name,
-                          "message": source_name + "顶层必须是JSON对象"
-                      })
-                      return {}
-
-                  return parsed
-
-              except Exception as exc:
-                  errors.append({
-                      "error_code": "E301_INVALID_MODEL_OUTPUT",
-                      "source": source_name,
-                      "message": source_name + "不是合法JSON：" + str(exc)
-                  })
-                  return {}
-
-
-          def as_list(value):
-              return value if isinstance(value, list) else []
-
-
-          def deduplicate_warnings(items):
-              result = []
-              seen = set()
-
-              for item in items:
-                  if not isinstance(item, dict):
-                      continue
-
-                  key = json.dumps(
-                      item,
-                      ensure_ascii=False,
-                      sort_keys=True
-                  )
-
-                  if key not in seen:
-                      seen.add(key)
-                      result.append(item)
-
-              return result
-
-
-          ID_PATTERN = re.compile(
-              r"\b(?:HYP|EXP|MET|STEP|RISK)-[A-Za-z0-9_-]+\b"
-          )
-
-          DEFINITION_KEYS = {
-              "hypothesis_id",
-              "experiment_id",
-              "metric_id",
-              "step_id",
-              "risk_id"
-          }
-
-
-          def validate_object_references(value):
-              defined_ids = set()
-              mentioned_ids = set()
-
-              def walk(item, parent_key=None):
-                  if isinstance(item, dict):
-                      for key, child in item.items():
-                          if (
-                              key in DEFINITION_KEYS
-                              and isinstance(child, str)
-                              and child
-                          ):
-                              defined_ids.add(child)
-                          walk(child, key)
-                  elif isinstance(item, list):
-                      for child in item:
-                          walk(child, parent_key)
-                  elif isinstance(item, str):
-                      for object_id in ID_PATTERN.findall(item):
-                          mentioned_ids.add(object_id)
-
-              walk(value)
-              dangling_ids = sorted(mentioned_ids - defined_ids)
-
-              return [
-                  {
-                      "error_code": "E202_OBJECT_NOT_FOUND",
-                      "source": "N06D_MERGE_DESIGN",
-                      "object_id": object_id,
-                      "message": (
-                          "输出引用了当前合并结果中不存在的对象："
-                          + object_id
-                      )
-                  }
-                  for object_id in dangling_ids
-              ]
-
-
-          def main(
-              core_design_json,
-              analysis_plan_json,
-              execution_plan_json
-          ):
-              errors = []
-
-              core = parse_object(
-                  core_design_json,
-                  "N06A_GENERATE_CORE",
-                  errors
-              )
-
-              analysis = parse_object(
-                  analysis_plan_json,
-                  "N06B_GENERATE_ANALYSIS",
-                  errors
-              )
-
-              execution = parse_object(
-                  execution_plan_json,
-                  "N06C_GENERATE_EXECUTION",
-                  errors
-              )
-
-              merged = dict(core)
-
-              merged["statistical_plan"] = analysis.get(
-                  "statistical_plan",
-                  {}
-              )
-
-              merged["implementation_checklist"] = execution.get(
-                  "implementation_checklist",
-                  []
-              )
-
-              merged["risk_register"] = execution.get(
-                  "risk_register",
-                  []
-              )
-
-              all_warnings = []
-
-              all_warnings.extend(
-                  as_list(
-                      core.get("generation_warnings")
-                  )
-              )
-
-              all_warnings.extend(
-                  as_list(
-                      analysis.get("statistical_warnings")
-                  )
-              )
-
-              all_warnings.extend(
-                  as_list(
-                      execution.get("execution_warnings")
-                  )
-              )
-
-              merged["generation_warnings"] = (
-                  deduplicate_warnings(all_warnings)
-              )
-
-              errors.extend(
-                  validate_object_references(merged)
-              )
-
-              merged["merge_metadata"] = {
-                  "merge_status": (
-                      "success" if not errors else "partial"
-                  ),
-                  "sources": [
-                      "N06A_GENERATE_CORE",
-                      "N06B_GENERATE_ANALYSIS",
-                      "N06C_GENERATE_EXECUTION"
-                  ]
-              }
-
-              return {
-                  "design_json": json.dumps(
-                      merged,
-                      ensure_ascii=False,
-                      separators=(",", ":")
-                  ),
-                  "merge_status": (
-                      "success" if not errors else "partial"
-                  ),
-                  "merge_errors_json": json.dumps(
-                      errors,
-                      ensure_ascii=False,
-                      separators=(",", ":")
-                  )
               }
         appId: 12a0a7e2
         codeErrMsg: ''
@@ -14889,7 +14492,7 @@ flowData:
     dragging: false
     selected: false
     width: 298
-    height: 166
+    height: 124
     position:
       x: 6416.0493168128705
       y: 503.5595584301004
@@ -14922,38 +14525,38 @@ flowData:
               nodeId: ifly-code::ecbae345-56b2-4a92-9886-14e7419335eb
             contentErrMsg: ''
       outputs:
-      - id: e8fd7354-c659-4366-8b5c-3187e62fb5c3
+      - id: fd59e121-24ba-4601-99c0-57a25cdca3df
         name: results
         nameErrMsg: ''
         schema:
           type: array-object
           properties:
-          - id: 54953c34-068c-411e-a383-ea91eef4d015
+          - id: 4ed26dc7-6712-4aa3-b574-580fd9e0a30f
             name: score
             required: true
             type: number
             default: ''
-          - id: 7b57133f-18fa-44bf-9b1b-aeaa71fad4d0
+          - id: 9fa3ed59-7c87-4aa0-93e0-3cdf1d33b73f
             name: docId
             required: true
             type: string
             default: ''
-          - id: ad5689ab-7e54-4a9f-b5aa-1bab69c4913e
+          - id: bbe1de3a-3f87-4871-b5b5-b5169c7277dd
             name: title
             required: true
             type: string
             default: ''
-          - id: 5bdc2dab-0e35-487c-87e9-f1bd5943bbe6
+          - id: 535d97c2-7b8a-4a29-9b2b-4d0a5b8c0f84
             name: content
             required: true
             type: string
             default: ''
-          - id: 8d42d5cf-386f-4341-90ff-9866b6fe59c6
+          - id: 567daeb9-801f-46dc-91e8-205476104be6
             name: context
             required: true
             type: string
             default: ''
-          - id: 6209c870-cf65-44fc-b3e7-30f5a07572ee
+          - id: db55e593-53f2-4f81-bf18-a38d16ec945e
             name: references
             required: true
             type: object
@@ -14962,10 +14565,11 @@ flowData:
       nodeParam:
         repoId:
         - 099ae375c8c24d0298c81ebbf061bd67
+        - 099ae375c8c24d0298c81ebbf061bd67
         search_mode: direct
         enableChatHistoryV2:
-          isEnabled: true
-          rounds: 3
+          isEnabled: false
+          rounds: 1
         repoList:
         - outerRepoId: 099ae375c8c24d0298c81ebbf061bd67
           address: https://oss-beijing-m8.openstorage.cn/SparkBotProd/
@@ -14990,7 +14594,7 @@ flowData:
           status: 1
         repoIdErrMsg: ''
         ragType: AIUI-RAG2
-        topN: 5
+        topN: 3
         score: 0.03
         uid: '21545866077'
         appId: 12a0a7e2
@@ -15212,28 +14816,9 @@ flowData:
       edgeType: curve
   - source: spark-llm::aba87f23-ea14-4268-a229-04623b6e8ae3
     sourceHandle: normal_one_of::d180a801-0b87-41aa-8dc7-a1d63fd3476c
-    target: spark-llm::e0bec6d3-13ba-47e4-92fc-21a3bc7a09d3
+    target: ifly-code::a42537f6-1a40-4f5f-be02-bb97787d4975
     type: customEdge
-    id: reactflow__edge-spark-llm::aba87f23-ea14-4268-a229-04623b6e8ae3normal_one_of::d180a801-0b87-41aa-8dc7-a1d63fd3476c-spark-llm::e0bec6d3-13ba-47e4-92fc-21a3bc7a09d3
-    markerEnd:
-      color: '#6356EA'
-      type: arrow
-    data:
-      edgeType: curve
-  - source: spark-llm::e0bec6d3-13ba-47e4-92fc-21a3bc7a09d3
-    target: spark-llm::f04107bd-7784-4d17-8370-3830baf594ce
-    type: customEdge
-    id: reactflow__edge-spark-llm::e0bec6d3-13ba-47e4-92fc-21a3bc7a09d3-spark-llm::f04107bd-7784-4d17-8370-3830baf594ce
-    markerEnd:
-      color: '#6356EA'
-      type: arrow
-    data:
-      edgeType: curve
-  - source: spark-llm::f04107bd-7784-4d17-8370-3830baf594ce
-    sourceHandle: normal_one_of::e458dcbc-1e00-45fd-9057-5d6d5362953e
-    target: ifly-code::7113682d-4dc1-4e9f-b385-b483badfb765
-    type: customEdge
-    id: reactflow__edge-spark-llm::f04107bd-7784-4d17-8370-3830baf594cenormal_one_of::e458dcbc-1e00-45fd-9057-5d6d5362953e-ifly-code::7113682d-4dc1-4e9f-b385-b483badfb765
+    id: reactflow__edge-spark-llm::aba87f23-ea14-4268-a229-04623b6e8ae3normal_one_of::d180a801-0b87-41aa-8dc7-a1d63fd3476c-ifly-code::a42537f6-1a40-4f5f-be02-bb97787d4975
     markerEnd:
       color: '#6356EA'
       type: arrow
@@ -15252,15 +14837,6 @@ flowData:
     target: ifly-code::679a0bcf-309c-4690-aacd-e6fe13d78674
     type: customEdge
     id: reactflow__edge-ifly-code::e9d596f5-3deb-4d34-9e99-209951a081d0-ifly-code::679a0bcf-309c-4690-aacd-e6fe13d78674
-    markerEnd:
-      color: '#6356EA'
-      type: arrow
-    data:
-      edgeType: curve
-  - source: ifly-code::7113682d-4dc1-4e9f-b385-b483badfb765
-    target: ifly-code::a42537f6-1a40-4f5f-be02-bb97787d4975
-    type: customEdge
-    id: reactflow__edge-ifly-code::7113682d-4dc1-4e9f-b385-b483badfb765-ifly-code::a42537f6-1a40-4f5f-be02-bb97787d4975
     markerEnd:
       color: '#6356EA'
       type: arrow

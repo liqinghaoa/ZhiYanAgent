@@ -14,6 +14,9 @@ class RouterRouteTarget(str, Enum):
     """The limited P3-1 targets; no target represents an API invocation."""
 
     AG01_RESEARCH_INSIGHT = "AG01_ResearchInsight"
+    AG02_EXPERIMENT_DESIGN = "AG02_ExperimentDesign"
+    AG03_RESULT_VALIDATION = "AG03_ResultValidation"
+    AG04_ACADEMIC_OUTPUT = "AG04_AcademicOutput"
     AGENT_UNAVAILABLE = "AGENT_UNAVAILABLE"
     NEED_USER_INPUT = "NEED_USER_INPUT"
     PROJECT_MEMORY_REVIEW = "PROJECT_MEMORY_REVIEW"
@@ -53,4 +56,5 @@ class RouterDecision(BaseModel):
     route_target: RouterRouteTarget
     decision_status: RouterDecisionStatus
     errors: list[ErrorItem] = Field(default_factory=list)
+    suggested_next_agent: str | None = None
     request_json: None = None

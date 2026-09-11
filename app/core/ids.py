@@ -52,3 +52,9 @@ def generate_run_id() -> str:
     """Generate a high-entropy RUN identifier for one Agent or Spark execution."""
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     return f"RUN-{timestamp}-{token_hex(4).upper()}"
+
+
+def generate_file_id() -> str:
+    """Generate a non-guessable FILE identifier for persisted project material."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return f"FILE-{timestamp}-{token_hex(4).upper()}"

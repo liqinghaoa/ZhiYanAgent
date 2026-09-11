@@ -80,6 +80,29 @@ class ProjectObject(Base):
     )
 
 
+class ProjectFile(Base):
+    """One project-owned source file and its server-side parse projection."""
+
+    __tablename__ = "project_files"
+    __table_args__ = (
+        CheckConstraint("file_id LIKE 'FILE-%' AND length(file_id) > 5", name="ck_project_files_file_id_prefix"),
+        Index("ix_project_files_project", "project_id"),
+    )
+
+    file_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.project_id", ondelete="RESTRICT"), nullable=False)
+    original_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    storage_name: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(128), nullable=False)
+    parse_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    parse_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    parsed_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
 class PendingUpdate(Base):
     """An un-applied MemoryUpdate proposal and its internal processing audit."""
 
@@ -248,6 +271,8 @@ class Chat(Base):
     title: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     legacy_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
+    task_state_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    task_state_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
@@ -284,6 +309,9 @@ class AgentRun(Base):
     execution_mode: Mapped[str] = mapped_column(String(32), nullable=False)
     user_query: Mapped[str] = mapped_column(Text, nullable=False)
     context_refs_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    request_snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    retry_of_run_id: Mapped[str | None] = mapped_column(ForeignKey("agent_runs.run_id", ondelete="SET NULL"), nullable=True)
+    attempt_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     trace_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")

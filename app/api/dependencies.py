@@ -77,6 +77,7 @@ def create_ag01_client_lease_factory(settings: Settings) -> Ag01ClientLeaseFacto
                 # normal research requests on the same SSE transport as its
                 # verified project Demo path.
                 use_streaming_workflow_api=True,
+                total_timeout_seconds=settings.ag01_execution_timeout_seconds,
             ),
             http_client,
         )
@@ -112,7 +113,11 @@ def create_demo_agent_client_lease_factory(settings: Settings) -> DemoAgentClien
                 # Long-running fixed Demos use the synchronous SSE workflow
                 # path. The corresponding platform end node must have its
                 # streaming output switch enabled before publication.
-                use_streaming_workflow_api=spec.key in {"ag01", "ag02", "ag04"},
+                use_streaming_workflow_api=spec.key in {"ag01", "ag02", "ag03", "ag04"},
+                total_timeout_seconds=getattr(
+                    settings,
+                    f"{spec.key}_execution_timeout_seconds",
+                ),
             ),
             http_client,
         )

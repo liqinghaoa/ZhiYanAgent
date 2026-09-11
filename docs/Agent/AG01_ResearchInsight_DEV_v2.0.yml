@@ -1,7 +1,7 @@
 flowMeta:
-  name: AG01_ResearchInsight_DEV
+  name: AG01_ResearchInsight_DEV_v2.0
   description: 描述
-  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/e70975ea-aef6-4c03-9307-0ac7a83d94e0/1768290625545/17%402x.png
+  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/a16e21df-f04c-4786-bff1-2fd57b3d91a8/1768290619810/2%402x.png
   avatarColor: '#FFEAD5'
   advancedConfig: '{"prologue":{"enabled":true,"inputExample":["","",""]},"textToSpeech":{"enabled":true,"vcn_cn":"x4_lingxiaoqi","vcn_en":"x4_EnUs_Luna"},"needGuide":false}'
   category: 17
@@ -24,7 +24,7 @@ flowData:
       allowInputReference: false
       allowOutputReference: true
       label: 开始
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 开始节点
         nodeType: 基础节点
@@ -58,7 +58,7 @@ flowData:
     dragging: false
     selected: false
     width: 335
-    height: 116
+    height: 74
     position:
       x: 12889.876059268263
       y: 753.8903099886152
@@ -72,7 +72,7 @@ flowData:
       label: 结束
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 结束节点
         nodeType: 基础节点
@@ -133,7 +133,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 329.1201395636866
       y: 111.49923115645822
@@ -148,7 +148,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -520,7 +520,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -967,7 +967,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 288
+    height: 246
     position:
       x: 1299.260503835
       y: 113.42066217429866
@@ -982,7 +982,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -1131,7 +1131,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 1788.766524260576
       y: 272.91819807230445
@@ -1146,7 +1146,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -1769,7 +1769,7 @@ flowData:
     dragging: false
     selected: false
     width: 360
-    height: 166
+    height: 124
     position:
       x: 2267.9236857819806
       y: 269.67439712418707
@@ -1784,7 +1784,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -1932,7 +1932,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 2704.7835945897227
       y: 270.0990411204049
@@ -1947,7 +1947,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -2911,7 +2911,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 208
+    height: 166
     position:
       x: 3166.311748591601
       y: 269.3912298611225
@@ -2926,7 +2926,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -3017,7 +3017,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 8590.661001563873
       y: 2205.3300053067596
@@ -3032,7 +3032,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -3096,7 +3096,7 @@ flowData:
           type: string
           value:
             type: literal
-            content: 0.1.0-dev
+            content: 0.2.0-dev
             contentErrMsg: ''
       outputs:
       - id: 391f0136-9da8-4323-9fd4-8eee1be52c31
@@ -3583,7 +3583,7 @@ flowData:
                       "source_agent": "AG01_ResearchInsight",
                       "source_agent_version": clean_text(
                           agent_version
-                      ) or "0.1.0-dev",
+                      ) or "0.2.0-dev",
                       "object_status": "proposed",
                       "confirmation_status": "pending_user",
                       "evidence_ids": [],
@@ -3603,7 +3603,7 @@ flowData:
                       "agent_id": "AG01_ResearchInsight",
                       "agent_version": clean_text(
                           agent_version
-                      ) or "0.1.0-dev",
+                      ) or "0.2.0-dev",
                       "task_type": "research_insight",
                       "status": "partial_success",
                       "summary_text": user_summary,
@@ -4220,7 +4220,7 @@ flowData:
 
               normalized_agent_version = (
                   clean_text(agent_version)
-                  or "0.1.0-dev"
+                  or "0.2.0-dev"
               )
 
               response_id = make_derived_id(
@@ -5085,7 +5085,7 @@ flowData:
               )
               normalized_agent_version = (
                   clean_text(agent_version)
-                  or "0.1.0-dev"
+                  or "0.2.0-dev"
               )
 
               response_id = make_derived_id(
@@ -5317,7 +5317,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 116
+    height: 74
     position:
       x: 4098.286108740868
       y: 459.7577133417281
@@ -5332,7 +5332,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 变量存储器
         nodeType: 基础节点
@@ -5542,7 +5542,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 116
+    height: 74
     position:
       x: 12215.711613950476
       y: 755.5150831436817
@@ -5557,7 +5557,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 变量存储器
         nodeType: 基础节点
@@ -5602,7 +5602,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 3576.1642815567766
       y: 731.4621497680753
@@ -5617,7 +5617,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -6363,7 +6363,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 3573.4193540754522
       y: 1030.2056936204567
@@ -6378,7 +6378,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -6637,7 +6637,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 3575.8055477414755
       y: 1336.0011319527262
@@ -6652,7 +6652,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -8380,7 +8380,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 208
+    height: 166
     position:
       x: 4101.545613389519
       y: 1621.121597204831
@@ -8395,7 +8395,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -9326,7 +9326,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 4107.922993728217
       y: 1970.000210777573
@@ -9341,7 +9341,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -10532,7 +10532,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 520
+    height: 478
     position:
       x: 4553.376273420773
       y: 1876.856527886579
@@ -10547,7 +10547,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -11436,7 +11436,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 4535.998419398286
       y: 2510.4268734221846
@@ -11451,7 +11451,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -12414,7 +12414,7 @@ flowData:
     dragging: false
     selected: false
     width: 384
-    height: 475
+    height: 433
     position:
       x: 5004.40358365235
       y: 2444.108016284862
@@ -12429,7 +12429,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 迭代
         nodeType: 基础节点
@@ -12485,7 +12485,7 @@ flowData:
       allowInputReference: false
       allowOutputReference: true
       label: 开始
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 开始节点
         nodeType: 基础节点
@@ -12525,7 +12525,7 @@ flowData:
     type: 结束节点
     data:
       label: 结束
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 结束节点
         nodeType: 基础节点
@@ -12578,7 +12578,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 工具
         nodeType: 工具
@@ -12718,7 +12718,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -12888,7 +12888,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -13042,7 +13042,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 5514.866021024301
       y: 2398.4255372421717
@@ -13057,7 +13057,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -13317,7 +13317,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 5502.019432994821
       y: 2620.0049491238146
@@ -13332,7 +13332,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -14267,7 +14267,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 392
+    height: 350
     position:
       x: 5507.288808494593
       y: 2926.6035036670182
@@ -14282,7 +14282,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -15553,7 +15553,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 6377.624611875377
       y: 2827.9628770400204
@@ -15568,7 +15568,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -15968,7 +15968,7 @@ flowData:
     dragging: false
     selected: false
     width: 384
-    height: 437
+    height: 395
     position:
       x: 6414.539650819905
       y: 3058.882867952053
@@ -15983,7 +15983,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 迭代
         nodeType: 基础节点
@@ -16025,7 +16025,7 @@ flowData:
     dragging: false
     selected: false
     width: 312
-    height: 166
+    height: 124
     position:
       x: 6868.116720651414
       y: 3058.8155969549175
@@ -16040,7 +16040,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -16426,7 +16426,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 6839.342335154912
       y: 3332.906718241213
@@ -16441,7 +16441,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -17686,7 +17686,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 488
+    height: 446
     position:
       x: 6829.912604012971
       y: 3642.2613757143577
@@ -17701,7 +17701,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -18877,7 +18877,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 7332.175613628813
       y: 3689.053468491524
@@ -18892,7 +18892,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -19512,7 +19512,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 142
+    height: 100
     position:
       x: 7789.1573147217605
       y: 3729.360098952496
@@ -19527,7 +19527,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -20761,7 +20761,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 488
+    height: 446
     position:
       x: 8244.526425954266
       y: 3735.4229652185377
@@ -20776,7 +20776,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -21907,9 +21907,9 @@ flowData:
       updatable: false
   - id: spark-llm::62ae1533-69f0-4d4e-8420-8b2476aad85a
     dragging: false
-    selected: true
+    selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 8705.354505213343
       y: 4381.3597558963165
@@ -21924,7 +21924,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -22020,6 +22020,32 @@ flowData:
               nodeId: ifly-code::2eb510d2-5a17-4085-a088-bb981cde1d4c
             contentErrMsg: ''
         fileType: ''
+      - id: 7a202389-d794-4b8b-a1eb-9aec6b7a47fd
+        name: kb01_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: bdafbcbf-5758-413d-beb7-214a0ab9d7ef
+              nodeId: knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9
+            contentErrMsg: ''
+        fileType: ''
+      - id: 2501d3de-dabe-407f-825f-e06df2939001
+        name: kb03_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: 7b693568-b27e-45a7-a83b-a1023175f57a
+              nodeId: knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a
+            contentErrMsg: ''
+        fileType: ''
       outputs:
       - id: 63b4bb09-6de9-4f2e-9b71-d5d0f8be7b3f
         name: n42_result_json
@@ -22060,6 +22086,13 @@ flowData:
           研究问题与 EvidenceItem 的关联：
           {{question_links_json}}
 
+          【KB01 使用边界】
+          kb01_results 只提供背景、术语、研究现状和待核验的文献线索。
+          不得将 KB01 片段自动创建为 EvidenceItem、evidence_id、已验证来源或用户已确认结论。
+          所有项目事实、数值、直接研究论断、引用 ID 和研究缺口结论，仍必须由 clean_evidence_json 中的已校验证据支持。
+          若 kb01_results 为空或不直接相关，明确标注“KB01 未提供可用补充线索”，并继续依据 clean_evidence_json 输出；不得补写题名、DOI、作者、页码或实验结论。
+          候选创新必须保持 pending_user / 待验证状态，不能因 KB01 命中自动确认。
+
           请开始处理。
 
           必须遵守以下本次执行要求：
@@ -22077,6 +22110,17 @@ flowData:
           * 所有输入 EvidenceItem 必须进入 `used_evidence_ids` 或 `unused_evidence_ids`，不得静默丢弃；
           * 不得使用模型自身知识补充输入中不存在的论文事实；
           * 最终只输出一个合法 JSON 对象，不要输出 Markdown、代码围栏、解释文字或前后缀。
+
+
+          【KB03 论文语料线索】
+          {{kb03_results}}
+
+          【KB03 使用边界】
+          kb03_results 仅作为论文检索线索，必须与 KB01 权威上下文分开处理。
+          不得把 KB03 片段自动升级为 EvidenceItem、已验证来源或用户确认事实。
+          缺少题名以及 DOI、URL、页码、章节或片段标识时，不得生成正式证据 ID。
+          KB03 空命中时必须保留证据不足边界，不得补写论文题名、作者、DOI、数值或结论。
+          研究空白和创新点只能保持 candidate / pending_user / not_verified 状态。
         enableChatHistoryV2:
           isEnabled: false
           rounds: 1
@@ -22090,7 +22134,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 4096
         temperature: 0.1
-        systemTemplate: |+
+        systemTemplate: |
           你是“智研工坊”AG01_ResearchInsight 的 P2C 研究证据综合节点。
 
           你的当前节点职责严格限定为：
@@ -22373,6 +22417,24 @@ flowData:
           9. 所有输入 EvidenceItem 均进入 used 或 unused；
           10. 输出是可解析的单一 JSON 对象。
 
+          【KB01 使用边界】
+          kb01_results 只提供背景、术语、研究现状和待核验的文献线索。
+          不得将 KB01 片段自动创建为 EvidenceItem、evidence_id、已验证来源或用户已确认结论。
+          所有项目事实、数值、直接研究论断、引用 ID 和研究缺口结论，仍必须由 clean_evidence_json 中的已校验证据支持。
+          若 kb01_results 为空或不直接相关，明确标注“KB01 未提供可用补充线索”，并继续依据 clean_evidence_json 输出；不得补写题名、DOI、作者、页码或实验结论。
+          候选创新必须保持 pending_user / 待验证状态，不能因 KB01 命中自动确认。
+
+
+
+          【KB03 论文语料线索】
+          {{kb03_results}}
+
+          【KB03 使用边界】
+          kb03_results 仅作为论文检索线索，必须与 KB01 权威上下文分开处理。
+          不得把 KB03 片段自动升级为 EvidenceItem、已验证来源或用户确认事实。
+          缺少题名以及 DOI、URL、页码、章节或片段标识时，不得生成正式证据 ID。
+          KB03 空命中时必须保留证据不足边界，不得补写论文题名、作者、DOI、数值或结论。
+          研究空白和创新点只能保持 candidate / pending_user / not_verified 状态。
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -22384,7 +22446,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 9141.744734175796
       y: 3680.9008357326893
@@ -22399,7 +22461,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -22482,6 +22544,32 @@ flowData:
               nodeId: spark-llm::62ae1533-69f0-4d4e-8420-8b2476aad85a
             contentErrMsg: ''
         fileType: ''
+      - id: e416590c-8e5f-4447-884d-f0554cda526f
+        name: kb01_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: bdafbcbf-5758-413d-beb7-214a0ab9d7ef
+              nodeId: knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9
+            contentErrMsg: ''
+        fileType: ''
+      - id: 2501d3de-dabe-407f-825f-e06df2939002
+        name: kb03_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: 7b693568-b27e-45a7-a83b-a1023175f57a
+              nodeId: knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a
+            contentErrMsg: ''
+        fileType: ''
       outputs:
       - id: 2b74e09d-ccc4-4eb4-9b80-048a6d45c857
         name: n43_result_json
@@ -22491,7 +22579,7 @@ flowData:
           default: ''
       nodeParam:
         topK: 1
-        template: |-
+        template: |
           请根据本次研究主题、研究问题、已验证 EvidenceItem，以及 N42 已生成的 ClaimItem 和方法比较结果，形成当前证据范围内的 Research Status 与 Limitation。
 
           严格遵守系统提示词中的证据边界和输出 Schema。
@@ -22516,6 +22604,9 @@ flowData:
           N42 ClaimItem 与方法比较结果：
           {{n42_result_json}}
 
+          【KB01 辅助检索片段】
+          {{kb01_results}}
+
           请开始分析。
 
           必须特别注意：
@@ -22530,6 +22621,16 @@ flowData:
           - 不得评价某方向已经具有创新性；
           - 不得使用模型自身知识补充文献事实；
           - 最终只输出系统提示词要求的合法 JSON，不要输出其他文字。
+
+          【KB03 论文语料线索】
+          {{kb03_results}}
+
+          【KB03 使用边界】
+          kb03_results 仅作为论文检索线索，必须与 KB01 权威上下文分开处理。
+          不得把 KB03 片段自动升级为 EvidenceItem、已验证来源或用户确认事实。
+          缺少题名以及 DOI、URL、页码、章节或片段标识时，不得生成正式证据 ID。
+          KB03 空命中时必须保留证据不足边界，不得补写论文题名、作者、DOI、数值或结论。
+          研究空白和创新点只能保持 candidate / pending_user / not_verified 状态。
         enableChatHistoryV2:
           isEnabled: false
           rounds: 1
@@ -22543,7 +22644,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 4096
         temperature: 0.1
-        systemTemplate: |+
+        systemTemplate: |
           你是“智研工坊”AG01_ResearchInsight 的 P2C 研究现状与局限综合节点。
 
           你的当前职责严格限定为：
@@ -22871,6 +22972,24 @@ flowData:
           - 只输出一个完整 JSON Object；
           - 输出前确认所有字符串、数组和对象均已闭合。
 
+          【KB01 使用边界】
+          kb01_results 只提供背景、术语、研究现状和待核验的文献线索。
+          不得将 KB01 片段自动创建为 EvidenceItem、evidence_id、已验证来源或用户已确认结论。
+          所有项目事实、数值、直接研究论断、引用 ID 和研究缺口结论，仍必须由 clean_evidence_json 中的已校验证据支持。
+          若 kb01_results 为空或不直接相关，明确标注“KB01 未提供可用补充线索”，并继续依据 clean_evidence_json 输出；不得补写题名、DOI、作者、页码或实验结论。
+          候选创新必须保持 pending_user / 待验证状态，不能因 KB01 命中自动确认。
+
+
+
+          【KB03 论文语料线索】
+          {{kb03_results}}
+
+          【KB03 使用边界】
+          kb03_results 仅作为论文检索线索，必须与 KB01 权威上下文分开处理。
+          不得把 KB03 片段自动升级为 EvidenceItem、已验证来源或用户确认事实。
+          缺少题名以及 DOI、URL、页码、章节或片段标识时，不得生成正式证据 ID。
+          KB03 空命中时必须保留证据不足边界，不得补写论文题名、作者、DOI、数值或结论。
+          研究空白和创新点只能保持 candidate / pending_user / not_verified 状态。
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -22882,7 +23001,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 9613.224885994701
       y: 3679.019294159008
@@ -22897,7 +23016,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -22980,6 +23099,32 @@ flowData:
               nodeId: ifly-code::2eb510d2-5a17-4085-a088-bb981cde1d4c
             contentErrMsg: ''
         fileType: ''
+      - id: ff1253b9-4d8f-41b4-8da6-48a243f81da4
+        name: kb01_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: bdafbcbf-5758-413d-beb7-214a0ab9d7ef
+              nodeId: knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9
+            contentErrMsg: ''
+        fileType: ''
+      - id: 2501d3de-dabe-407f-825f-e06df2939003
+        name: kb03_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: 7b693568-b27e-45a7-a83b-a1023175f57a
+              nodeId: knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a
+            contentErrMsg: ''
+        fileType: ''
       outputs:
       - id: 355ae917-c629-43c7-bfcf-69475fc5c90e
         name: n44_result_json
@@ -22989,7 +23134,7 @@ flowData:
           default: ''
       nodeParam:
         topK: 1
-        template: |-
+        template: |
           请基于本次已验证的研究证据、ClaimItem、方法比较、Research Status 和 Limitation，生成 Research Gap Candidate。
 
           所有 Gap 都必须保持“候选、待进一步查证”的语义。
@@ -23014,6 +23159,8 @@ flowData:
           Research Question 与 EvidenceItem 关联：
           {{question_links_json}}
 
+          【KB01 辅助检索片段】
+          {{kb01_results}}
           请开始分析。
 
           必须特别遵守：
@@ -23028,6 +23175,16 @@ flowData:
           - 不得声称创新性已经确认；
           - 所有 novelty_status 必须为 not_verified；
           - 最终只输出系统提示词规定的 JSON。
+
+          【KB03 论文语料线索】
+          {{kb03_results}}
+
+          【KB03 使用边界】
+          kb03_results 仅作为论文检索线索，必须与 KB01 权威上下文分开处理。
+          不得把 KB03 片段自动升级为 EvidenceItem、已验证来源或用户确认事实。
+          缺少题名以及 DOI、URL、页码、章节或片段标识时，不得生成正式证据 ID。
+          KB03 空命中时必须保留证据不足边界，不得补写论文题名、作者、DOI、数值或结论。
+          研究空白和创新点只能保持 candidate / pending_user / not_verified 状态。
         enableChatHistoryV2:
           isEnabled: false
           rounds: 1
@@ -23041,7 +23198,7 @@ flowData:
         appId: 12a0a7e2
         maxTokens: 3072
         temperature: 0.1
-        systemTemplate: |+
+        systemTemplate: |
           你是“智研工坊”AG01_ResearchInsight 的 P2C Research Gap Candidate 构建节点。
 
           你的唯一职责是：
@@ -23416,6 +23573,24 @@ flowData:
           12. 没有实验方案；
           13. 输出是合法单一 JSON。
 
+          【KB01 使用边界】
+          kb01_results 只提供背景、术语、研究现状和待核验的文献线索。
+          不得将 KB01 片段自动创建为 EvidenceItem、evidence_id、已验证来源或用户已确认结论。
+          所有项目事实、数值、直接研究论断、引用 ID 和研究缺口结论，仍必须由 clean_evidence_json 中的已校验证据支持。
+          若 kb01_results 为空或不直接相关，明确标注“KB01 未提供可用补充线索”，并继续依据 clean_evidence_json 输出；不得补写题名、DOI、作者、页码或实验结论。
+          候选创新必须保持 pending_user / 待验证状态，不能因 KB01 命中自动确认。
+
+
+
+          【KB03 论文语料线索】
+          {{kb03_results}}
+
+          【KB03 使用边界】
+          kb03_results 仅作为论文检索线索，必须与 KB01 权威上下文分开处理。
+          不得把 KB03 片段自动升级为 EvidenceItem、已验证来源或用户确认事实。
+          缺少题名以及 DOI、URL、页码、章节或片段标识时，不得生成正式证据 ID。
+          KB03 空命中时必须保留证据不足边界，不得补写论文题名、作者、DOI、数值或结论。
+          研究空白和创新点只能保持 candidate / pending_user / not_verified 状态。
         model: spark
         serviceId: bm4
         respFormat: 0
@@ -23427,7 +23602,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 208
+    height: 166
     position:
       x: 10043.009728100113
       y: 3714.057135625104
@@ -23442,7 +23617,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -23532,7 +23707,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 10491.466128797114
       y: 3727.5096195984843
@@ -23547,7 +23722,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -24179,7 +24354,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 166
+    height: 124
     position:
       x: 10930.986185978856
       y: 3700.286945781831
@@ -24194,7 +24369,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 大模型
         nodeType: 基础节点
@@ -24776,7 +24951,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -26363,7 +26538,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 496
+    height: 454
     position:
       x: 11845.54066049849
       y: 3834.3303842259506
@@ -26378,7 +26553,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -26631,7 +26806,7 @@ flowData:
     dragging: false
     selected: false
     width: 335
-    height: 142
+    height: 100
     position:
       x: 12268.979775936934
       y: 3902.037890232232
@@ -26646,7 +26821,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -27536,7 +27711,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 116
+    height: 74
     position:
       x: 12681.372347556719
       y: 3941.6231275554183
@@ -27551,7 +27726,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 变量存储器
         nodeType: 基础节点
@@ -29973,7 +30148,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 256
+    height: 214
     position:
       x: 9140.617486227795
       y: 3386.223651467787
@@ -29988,7 +30163,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -31659,7 +31834,7 @@ flowData:
     dragging: false
     selected: false
     width: 362
-    height: 304
+    height: 262
     position:
       x: 8238.178559652271
       y: 4380.622331830242
@@ -31674,7 +31849,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 分支器
         nodeType: 分支器
@@ -33425,7 +33600,7 @@ flowData:
       allowInputReference: false
       allowOutputReference: true
       label: 开始
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 开始节点
         nodeType: 基础节点
@@ -33465,7 +33640,7 @@ flowData:
     type: 结束节点
     data:
       label: 结束
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 结束节点
         nodeType: 基础节点
@@ -33518,7 +33693,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -33687,7 +33862,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 工具
         nodeType: 工具
@@ -33821,7 +33996,7 @@ flowData:
       labelEdit: false
       references: [
         ]
-      status: success
+      status: ''
       nodeMeta:
         aliasName: 代码
         nodeType: 工具
@@ -34043,6 +34218,507 @@ flowData:
     extent: parent
     zIndex: 1
     draggable: false
+  - id: ifly-code::84eef028-9b91-4e32-9927-14627a352c38
+    dragging: false
+    selected: false
+    width: 312
+    height: 100
+    position:
+      x: 8675.618033517529
+      y: 3458.3519304250262
+    positionAbsolute:
+      x: 8675.618033517529
+      y: 3458.3519304250262
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N41A_BUILD_KB01_QUERY
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: 9fb91f9e-8cbe-4938-97b5-d32b0118beae
+        name: research_topic
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: normalized_research_topic
+              id: db1a61f2-e3d8-4a7e-9203-c1659acb61f8
+              nodeId: ifly-code::0fa89f59-069e-41c7-8181-6d6f98fc9527
+            contentErrMsg: ''
+        fileType: ''
+      - id: 803f49cc-d093-477f-a5b9-1b3601b75e8f
+        name: question_plan_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: cleaned_question_plan_json
+              id: 437d614d-94d4-4b7a-bd1a-0f7d0c05bb38
+              nodeId: ifly-code::6a818042-ceda-47f5-99dd-b30bb8f42f57
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 8638079f-fcf3-4b22-b866-2a29ad36fbc0
+        name: kb01_query
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+      nodeParam:
+        uid: '14314292594'
+        code: |-
+          # -*- coding: utf-8 -*-
+          import json
+          import re
+
+
+          def _text(value):
+              return "" if value is None else str(value).strip()
+
+
+          def _load_object(value):
+              if isinstance(value, dict):
+                  return value
+              text = _text(value)
+              if not text:
+                  return {}
+              try:
+                  loaded = json.loads(text)
+                  return loaded if isinstance(loaded, dict) else {}
+              except Exception:
+                  return {}
+
+
+          def _collect_text(value, collected):
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      if key in {"question", "query", "title", "focus", "research_object"}:
+                          text = _text(item)
+                          if text:
+                              collected.append(text)
+                      elif isinstance(item, (dict, list)):
+                          _collect_text(item, collected)
+              elif isinstance(value, list):
+                  for item in value:
+                      _collect_text(item, collected)
+
+
+          def main(research_topic, question_plan_json):
+              topic = re.sub(r"\s+", " ", _text(research_topic))
+              question_texts = []
+              _collect_text(_load_object(question_plan_json), question_texts)
+
+              unique = []
+              for item in question_texts:
+                  normalized = re.sub(r"\s+", " ", item).strip()
+                  if normalized and normalized not in unique:
+                      unique.append(normalized)
+
+              query_parts = []
+              if topic:
+                  query_parts.append("研究主题：" + topic)
+              if unique:
+                  query_parts.append("研究问题：" + "；".join(unique[:4]))
+              if not query_parts:
+                  query_parts.append("请检索与当前研究主题直接相关的同行评议文献证据。")
+
+              return {"kb01_query": "\n".join(query_parts)[:1200]}
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
+      updatable: false
+  - id: knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9
+    dragging: false
+    selected: false
+    width: 312
+    height: 124
+    position:
+      x: 8701.264286187132
+      y: 3659.256027366935
+    positionAbsolute:
+      x: 8701.264286187132
+      y: 3659.256027366935
+    type: 知识库
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N41B_RETRIEVE_KB01_LITERATURE
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 知识库
+        nodeType: 工具
+      inputs:
+      - id: 5f84495c-a37c-47c1-bc0b-3e5e0db03fb6
+        name: query
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: kb01_query
+              id: 8638079f-fcf3-4b22-b866-2a29ad36fbc0
+              nodeId: ifly-code::84eef028-9b91-4e32-9927-14627a352c38
+            contentErrMsg: ''
+      outputs:
+      - id: 0e6b1ddd-c09b-4217-aa78-478649941d99
+        name: results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          properties:
+          - id: 0d0f9f14-dc6a-4ab2-a031-0334df83c804
+            name: score
+            required: true
+            type: number
+            default: ''
+          - id: 453db902-5fc4-4e1c-80de-816ce7f43b47
+            name: docId
+            required: true
+            type: string
+            default: ''
+          - id: 0b476977-7df3-4bb2-9592-984e397d6217
+            name: title
+            required: true
+            type: string
+            default: ''
+          - id: bd8edb81-baac-4457-9314-df5c58cbba2b
+            name: content
+            required: true
+            type: string
+            default: ''
+          - id: 617c5174-775f-4d33-bb97-f5722a49826e
+            name: context
+            required: true
+            type: string
+            default: ''
+          - id: 37fc1760-364e-488f-9777-19666e485322
+            name: references
+            required: true
+            type: object
+            default: ''
+        required: true
+      nodeParam:
+        repoId:
+        - f1ade9c9222c4f2497fa196fc9f2859b
+        - f1ade9c9222c4f2497fa196fc9f2859b
+        score: 0.05
+        uid: '14314292594'
+        search_mode: direct
+        appId: 12a0a7e2
+        repos:
+        - repoId: f1ade9c9222c4f2497fa196fc9f2859b
+          name: KB01_Auth_DEV_v01
+          description: 智研工坊计算机学科权威知识库开发版，主要收录人工智能、机器学习、深度学习、计算机视觉、评价指标、数据集和主流框架的官方或权威资料。主要服务AG01研究洞察、AG02指标选择和AG04术语一致性检查。当前版本为DEV
+            v0.1，不用于正式比赛发布。
+          docIds: [
+            ]
+        callLogic: direct
+        repoList:
+        - outerRepoId: f1ade9c9222c4f2497fa196fc9f2859b
+          address: https://oss-beijing-m8.openstorage.cn/SparkBotProd/
+          charCount: 36067
+          visibility: 0
+          icon: sparkBot/sparkBot_1691136308772_i讯飞图片.png
+          description: 智研工坊计算机学科权威知识库开发版，主要收录人工智能、机器学习、深度学习、计算机视觉、评价指标、数据集和主流框架的官方或权威资料。主要服务AG01研究洞察、AG02指标选择和AG04术语一致性检查。当前版本为DEV
+            v0.1，不用于正式比赛发布。
+          updateTime: '2026-07-20T20:02:45.000+08:00'
+          source: 0
+          userId: '21913554375'
+          fileCount: 9
+          spaceId: 12888
+          coreRepoId: f1ade9c9222c4f2497fa196fc9f2859b
+          deleted: false
+          corner: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/rag/Stellar@1x.png
+          createTime: '2026-07-19T20:16:34.000+08:00'
+          isTop: false
+          enableAudit: false
+          name: KB01_Auth_DEV_v01
+          id: 140169
+          tag: AIUI-RAG2
+          status: 1
+        repoIdErrMsg: ''
+        flowId: '7500326964670300160'
+        ragType: AIUI-RAG2
+        topN: 5
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-knowledge.svg
+      description: 调用知识库，可以指定知识库进行知识检索和答复
+      updatable: false
+  - id: ifly-code::7be215eb-48de-4a02-a424-48bc5d83973a
+    dragging: false
+    selected: false
+    width: 362
+    height: 100
+    position:
+      x: 9026.558029967739
+      y: 4070.6518201935614
+    positionAbsolute:
+      x: 9026.558029967739
+      y: 4070.6518201935614
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N41C_BUILD_KB03_QUERY
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: 1b836bc1-8900-45ce-b6ad-63ee20bb6b01
+        name: research_topic
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: normalized_research_topic
+              id: db1a61f2-e3d8-4a7e-9203-c1659acb61f8
+              nodeId: ifly-code::0fa89f59-069e-41c7-8181-6d6f98fc9527
+            contentErrMsg: ''
+        fileType: ''
+      - id: 1b836bc1-8900-45ce-b6ad-63ee20bb6b02
+        name: question_plan_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: cleaned_question_plan_json
+              id: 437d614d-94d4-4b7a-bd1a-0f7d0c05bb38
+              nodeId: ifly-code::6a818042-ceda-47f5-99dd-b30bb8f42f57
+            contentErrMsg: ''
+        fileType: ''
+      - id: 1b836bc1-8900-45ce-b6ad-63ee20bb6b03
+        name: request_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: request_json
+              id: 1d59ecdf-11b2-48d3-907d-aa0112441149
+              nodeId: node-start::d61b0f71-87ee-475e-93ba-f1607f0ce783
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 558ab620-f240-4f95-a4e3-b7c903b91cb6
+        name: kb03_query
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+      nodeParam:
+        uid: '14314292594'
+        code: |
+          # -*- coding: utf-8 -*-
+          import json
+          import re
+
+
+          def _text(value):
+              return "" if value is None else str(value).strip()
+
+
+          def _load_object(value):
+              if isinstance(value, dict):
+                  return value
+              text = _text(value)
+              if not text:
+                  return {}
+              try:
+                  loaded = json.loads(text)
+                  return loaded if isinstance(loaded, dict) else {}
+              except Exception:
+                  return {}
+
+
+          def _collect_text(value, collected):
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      if key in {"question", "query", "title", "focus", "research_object"}:
+                          text = _text(item)
+                          if text:
+                              collected.append(text)
+                      elif isinstance(item, (dict, list)):
+                          _collect_text(item, collected)
+              elif isinstance(value, list):
+                  for item in value:
+                      _collect_text(item, collected)
+
+
+          def main(research_topic, question_plan_json, request_json):
+              topic = re.sub(r"\s+", " ", _text(research_topic))
+              question_texts = []
+              _collect_text(_load_object(question_plan_json), question_texts)
+
+              request = _load_object(request_json)
+              payload = request.get("payload") if isinstance(request.get("payload"), dict) else {}
+              scope_values = payload.get("knowledge_base_scope") or []
+              constraints = payload.get("research_constraints") or []
+
+              unique_questions = []
+              for item in question_texts:
+                  normalized = re.sub(r"\s+", " ", item).strip()
+                  if normalized and normalized not in unique_questions:
+                      unique_questions.append(normalized)
+
+              query_parts = []
+              if topic:
+                  query_parts.append("研究主题：" + topic)
+              if unique_questions:
+                  query_parts.append("研究问题：" + "；".join(unique_questions[:4]))
+              if isinstance(constraints, list) and constraints:
+                  query_parts.append("研究约束：" + "；".join(_text(item) for item in constraints[:4] if _text(item)))
+              if isinstance(scope_values, list) and scope_values:
+                  query_parts.append("检索范围：" + "；".join(_text(item) for item in scope_values[:4] if _text(item)))
+              if not query_parts:
+                  query_parts.append("检索与当前研究问题直接相关的论文证据、方法比较、局限与研究空白。")
+
+              return {"kb03_query": "\n".join(query_parts)[:1200]}
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 构造独立 KB03 论文语料检索 query。
+      updatable: false
+  - id: knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a
+    dragging: false
+    selected: false
+    width: 312
+    height: 124
+    position:
+      x: 9131.50722397316
+      y: 4382.13906080071
+    positionAbsolute:
+      x: 9131.50722397316
+      y: 4382.13906080071
+    type: 知识库
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N41D_RETRIEVE_KB03_PAPERS
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 知识库
+        nodeType: 工具
+      inputs:
+      - id: 9ef3e19f-4b55-44e5-a018-287c2996d34d
+        name: query
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: kb03_query
+              id: 558ab620-f240-4f95-a4e3-b7c903b91cb6
+              nodeId: ifly-code::7be215eb-48de-4a02-a424-48bc5d83973a
+            contentErrMsg: ''
+      outputs:
+      - id: 21a6a017-be49-4101-817b-d174636752c0
+        name: results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          properties:
+          - id: 15ceb4e1-de95-4bbb-b335-e8d32e85bf6b
+            name: score
+            required: true
+            type: number
+            default: ''
+          - id: 2f4ea4c5-9178-4a97-ae9f-73dd458c78f4
+            name: docId
+            required: true
+            type: string
+            default: ''
+          - id: cdf152c4-871b-4069-aab8-5768ba66a274
+            name: title
+            required: true
+            type: string
+            default: ''
+          - id: 2411cd24-6ef9-4967-9333-834b2fbfcb85
+            name: content
+            required: true
+            type: string
+            default: ''
+          - id: 95812660-e37d-44db-bd49-9ea206b569d0
+            name: context
+            required: true
+            type: string
+            default: ''
+          - id: c24818d6-8b3d-475d-a428-7ab21001c023
+            name: references
+            required: true
+            type: object
+            default: ''
+        required: true
+      nodeParam:
+        repoId:
+        - aeb681eee0e34c0081123a734c6dec2d
+        score: 0.05
+        uid: '14314292594'
+        search_mode: direct
+        appId: 12a0a7e2
+        repos:
+        - repoId: aeb681eee0e34c0081123a734c6dec2d
+          name: KB03_Paper_DEV_v01
+          description: 智研工坊人工智能论文知识库开发版，收录与首期Demo直接相关的人工智能、机器学习、计算机视觉和医学图像分析精选开放获取论文、经典方法论文及高质量综述。主要服务AG01的文献证据、方法比较、研究现状和研究空白分析。
+          docIds: [
+            ]
+        callLogic: direct
+        repoList:
+        - outerRepoId: aeb681eee0e34c0081123a734c6dec2d
+          address: https://oss-beijing-m8.openstorage.cn/SparkBotProd/
+          charCount: 671095
+          visibility: 0
+          icon: sparkBot/sparkBot_1691136308772_i讯飞图片.png
+          description: 智研工坊人工智能论文知识库开发版，收录与首期Demo直接相关的人工智能、机器学习、计算机视觉和医学图像分析精选开放获取论文、经典方法论文及高质量综述。主要服务AG01的文献证据、方法比较、研究现状和研究空白分析。
+          updateTime: '2026-07-20T20:03:04.000+08:00'
+          source: 0
+          userId: '21913554375'
+          fileCount: 10
+          spaceId: 12888
+          coreRepoId: aeb681eee0e34c0081123a734c6dec2d
+          deleted: false
+          corner: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/rag/Stellar@1x.png
+          createTime: '2026-07-19T20:17:34.000+08:00'
+          isTop: false
+          enableAudit: false
+          name: KB03_Paper_DEV_v01
+          id: 140173
+          tag: AIUI-RAG2
+          status: 1
+        repoIdErrMsg: ''
+        flowId: '7500326964670300160'
+        ragType: AIUI-RAG2
+        topN: 5
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-knowledge.svg
+      description: KB03 论文语料检索；导入后必须在星辰平台手动绑定 KB03。
+      updatable: false
   edges:
   - source: node-start::d61b0f71-87ee-475e-93ba-f1607f0ce783
     target: ifly-code::252e00fa-c803-4627-b2aa-1992a4e89465
@@ -35001,9 +35677,9 @@ flowData:
       edgeType: curve
   - source: if-else::e4f372af-2c70-4767-a8ec-f4e94e6d33e1
     sourceHandle: branch_one_of::b4fb8941-9e43-4215-8459-645d75070703
-    target: spark-llm::62ae1533-69f0-4d4e-8420-8b2476aad85a
+    target: ifly-code::84eef028-9b91-4e32-9927-14627a352c38
     type: customEdge
-    id: reactflow__edge-if-else::e4f372af-2c70-4767-a8ec-f4e94e6d33e1branch_one_of::b4fb8941-9e43-4215-8459-645d75070703-spark-llm::62ae1533-69f0-4d4e-8420-8b2476aad85a
+    id: reactflow__edge-if-else::e4f372af-2c70-4767-a8ec-f4e94e6d33e1branch_one_of::b4fb8941-9e43-4215-8459-645d75070703-ifly-code::84eef028-9b91-4e32-9927-14627a352c38
     markerEnd:
       color: '#6356EA'
       type: arrow
@@ -35220,3 +35896,40 @@ flowData:
       disableSelect: true
       edgeType: curve
     zIndex: 1
+  - source: ifly-code::84eef028-9b91-4e32-9927-14627a352c38
+    sourceHandle: ''
+    target: knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9
+    type: customEdge
+    id: reactflow__edge-ifly-code::84eef028-9b91-4e32-9927-14627a352c38-knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9
+    target: ifly-code::7be215eb-48de-4a02-a424-48bc5d83973a
+    type: customEdge
+    id: reactflow__edge-knowledge-base::d5bfd6b5-03ab-45ee-854e-ecbf56e209f9-ifly-code::7be215eb-48de-4a02-a424-48bc5d83973a
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: ifly-code::7be215eb-48de-4a02-a424-48bc5d83973a
+    target: knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a
+    type: customEdge
+    id: reactflow__edge-ifly-code::7be215eb-48de-4a02-a424-48bc5d83973a-knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a
+    target: spark-llm::62ae1533-69f0-4d4e-8420-8b2476aad85a
+    type: customEdge
+    id: reactflow__edge-knowledge-base::ec94bff5-af0a-44ea-94f6-3888e0d9db9a-spark-llm::62ae1533-69f0-4d4e-8420-8b2476aad85a
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve

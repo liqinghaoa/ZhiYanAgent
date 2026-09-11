@@ -89,6 +89,9 @@ class SparkRouterClient:
                             "routing_input": routing_input.model_dump(mode="json"),
                             "allowed_route_targets": [
                                 "AG01_ResearchInsight",
+                                "AG02_ExperimentDesign",
+                                "AG03_ResultValidation",
+                                "AG04_AcademicOutput",
                                 "AGENT_UNAVAILABLE",
                                 "NEED_USER_INPUT",
                                 "PROJECT_MEMORY_REVIEW",
@@ -147,4 +150,6 @@ def _locally_safe_decision(
     if candidate.missing_fields:
         return local_decision
     # Do not expose free-form model error text to callers or page responses.
-    return candidate.model_copy(update={"errors": []})
+    return candidate.model_copy(
+        update={"errors": [], "suggested_next_agent": local_decision.suggested_next_agent}
+    )

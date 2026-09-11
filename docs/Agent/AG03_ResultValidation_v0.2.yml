@@ -1,5 +1,5 @@
 flowMeta:
-  name: AG03_ResultValidation_DEV_v0.1
+  name: AG03_ResultValidation_v0.2
   description: |-
     接收实验设计 + 用户上传的实验结果
     → 检查结果文件结构
@@ -8,7 +8,7 @@ flowMeta:
     → 识别数据泄漏、缺失实验和不公平比较
     → 生成结果校验报告
     → 返回可供 AG04 使用的结构化结果
-  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/6e2c73bb-4f83-4615-a8b4-b16a2f18496f/1768290622460/9%402x.png
+  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/14430b84-fdb8-4443-b1ff-02964d9cc8a0/1768290625890/18%402x.png
   avatarColor: '#FFEAD5'
   advancedConfig: '{"prologue":{"enabled":true,"inputExample":["","",""]},"textToSpeech":{"enabled":true,"vcn_cn":"x4_lingxiaoqi","vcn_en":"x4_EnUs_Luna"},"needGuide":false}'
   category: 17
@@ -67,10 +67,10 @@ flowData:
     width: 335
     height: 74
     position:
-      x: 11510.207620170795
+      x: 11496.457620170795
       y: 549.0437916822973
     positionAbsolute:
-      x: 11510.207620170795
+      x: 11496.457620170795
       y: 549.0437916822973
     type: 结束节点
     data:
@@ -377,7 +377,7 @@ flowData:
       updatable: false
   - id: ifly-code::99223e82-83f3-41ae-b332-2f587b37ab7b
     dragging: false
-    selected: false
+    selected: true
     width: 362
     height: 100
     position:
@@ -835,6 +835,56 @@ flowData:
                   payload.get("structured_results")
               )
 
+              input_file_ids = {
+                  str(item.get("file_id"))
+                  for item in input_files
+                  if isinstance(item, dict)
+                  and str(item.get("file_id") or "").startswith("FILE-")
+              }
+
+              for file_id in result_file_refs:
+                  if not file_id.startswith("FILE-"):
+                      errors.append(
+                          make_error(
+                              "E102_SCHEMA_VALIDATION_FAILED",
+                              "result_file_refs只能包含FILE-*引用：" + file_id,
+                              "payload.result_file_refs",
+                              True,
+                              "使用服务端上传接口返回的FILE-*标识"
+                          )
+                      )
+                  elif file_id not in input_file_ids:
+                      errors.append(
+                          make_error(
+                              "E202_OBJECT_NOT_FOUND",
+                              "结果文件引用未出现在input_files中：" + file_id,
+                              "payload.result_file_refs",
+                              True,
+                              "由AG00同时传入经过项目归属校验的FileRef"
+                          )
+                      )
+
+              for row_index, row in enumerate(structured_results):
+                  if not isinstance(row, dict):
+                      continue
+
+                  source_file_id = str(
+                      row.get("source_file_id")
+                      or row.get("source_file")
+                      or ""
+                  )
+
+                  if source_file_id and source_file_id not in input_file_ids:
+                      errors.append(
+                          make_error(
+                              "E202_OBJECT_NOT_FOUND",
+                              "结构化结果的来源文件未出现在input_files中：" + source_file_id,
+                              "payload.structured_results[%d].source_file_id" % row_index,
+                              True,
+                              "移除无效来源，或传入对应的项目FileRef"
+                          )
+                      )
+
               metric_ids = [
                   str(item)
                   for item in as_list(payload.get("metric_ids"))
@@ -846,28 +896,6 @@ flowData:
                   for item in as_list(payload.get("requested_analyses"))
                   if item not in (None, "")
               ]
-
-              if not hypothesis_ids:
-                  errors.append(
-                      make_error(
-                          "E101_MISSING_REQUIRED_FIELD",
-                          "至少需要一个研究假设ID",
-                          "payload.hypothesis_ids",
-                          True,
-                          "由AG00读取已确认的AG02研究假设"
-                      )
-                  )
-
-              if not experiment_plan_id:
-                  errors.append(
-                      make_error(
-                          "E101_MISSING_REQUIRED_FIELD",
-                          "缺少对应实验方案ID",
-                          "payload.experiment_plan_id",
-                          True,
-                          "由AG00读取用户已确认的实验方案"
-                      )
-                  )
 
               if not result_file_refs and not structured_results:
                   errors.append(
@@ -908,10 +936,34 @@ flowData:
 
               if not valid_analyses:
                   valid_analyses = [
-                      "descriptive_summary",
-                      "model_comparison",
-                      "hypothesis_validation"
+                      "descriptive_summary"
                   ]
+
+              requires_hypothesis_validation = (
+                  "hypothesis_validation" in valid_analyses
+              )
+
+              if requires_hypothesis_validation and not hypothesis_ids:
+                  errors.append(
+                      make_error(
+                          "E101_MISSING_REQUIRED_FIELD",
+                          "假设验证需要至少一个研究假设ID",
+                          "payload.hypothesis_ids",
+                          True,
+                          "由AG00读取已确认的AG02研究假设，或由用户明确提供待验证假设"
+                      )
+                  )
+
+              if requires_hypothesis_validation and not experiment_plan_id:
+                  errors.append(
+                      make_error(
+                          "E101_MISSING_REQUIRED_FIELD",
+                          "假设验证需要对应实验方案ID",
+                          "payload.experiment_plan_id",
+                          True,
+                          "由AG00读取用户已确认的实验方案，或由用户明确提供实验方案"
+                      )
+                  )
 
               all_hypothesis_objects = collect_context_list(
                   context,
@@ -1944,6 +1996,7 @@ flowData:
                   result_record = {
                       "result_id": result_id,
                       "experiment_id": experiment_id,
+                      "method_id": str(row.get("method_id") or "") or None,
                       "metric_id": metric_id,
                       "value": value,
                       "dispersion_type": dispersion_type,
@@ -1952,6 +2005,7 @@ flowData:
                       "sample_size": sample_size,
                       "fold_or_repeat": fold_or_repeat or None,
                       "source_file_id": source_file_id or None,
+                      "demo_only": bool(row.get("demo_only", False)),
                       "quality_flags": [],
                       "created_by": row.get("created_by") or "user_structured_input",
                       "created_at": row.get("created_at") or now,
@@ -3086,7 +3140,7 @@ flowData:
                   "project_id": str(project_id or ""),
                   "base_project_version": version,
                   "agent_id": "AG03_ResultValidation",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": "result_validation",
                   "status": status,
                   "summary_text": summary,
@@ -3511,7 +3565,7 @@ flowData:
                   "project_id": str(project_id or ""),
                   "base_project_version": version,
                   "agent_id": "AG03_ResultValidation",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": "result_validation",
                   "status": status,
                   "summary_text": summary,
@@ -3753,28 +3807,8 @@ flowData:
           docIds: [
             ]
         callLogic: direct
-        repoList:
-        - outerRepoId: 099ae375c8c24d0298c81ebbf061bd67
-          address: https://oss-beijing-m8.openstorage.cn/SparkBotProd/
-          charCount: 583228
-          visibility: 0
-          icon: sparkBot/sparkBot_1691136308772_i讯飞图片.png
-          description: 智研工坊科研方法知识库开发版，收录数据划分、数据泄漏、交叉验证、基线、对比实验、消融实验、评价指标、统计分析、置信区间、效应量、结果解释、可复现性、学术写作和科研诚信资料。主要服务AG02、AG03和AG04。
-          updateTime: '2026-07-20T20:02:15.000+08:00'
-          source: 0
-          userId: '21913554375'
-          fileCount: 8
-          spaceId: 12888
-          coreRepoId: 099ae375c8c24d0298c81ebbf061bd67
-          deleted: false
-          corner: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/rag/Stellar@1x.png
-          createTime: '2026-07-19T20:17:13.000+08:00'
-          isTop: false
-          enableAudit: false
-          name: KB02_Method_DEV_v01
-          id: 140171
-          tag: AIUI-RAG2
-          status: 1
+        repoList: [
+          ]
         repoIdErrMsg: ''
         flowId: '7483865774528200704'
         ragType: AIUI-RAG2
@@ -4273,7 +4307,9 @@ flowData:
 
           严格规则：
 
-          1. 每条结论必须关联至少一个 `hypothesis_id`。
+          1. 根据 `hypotheses_json` 决定结论关联规则：
+             - 有有效假设（假设验证模式）时，每条结论必须关联至少一个合法的 `hypothesis_id`；
+             - 没有有效假设（描述性分析模式）时，`hypothesis_ids` 必须为 `[]`，不得把描述性汇总伪装为假设验证。
           2. `result_ids` 只能引用确定性工具输出中的合法结果 ID：
              - `tool_result_json.parsed_results[*].result_id`；或
              - `tool_result_json.aggregate_comparisons[*].source_result_id`。
@@ -5248,14 +5284,25 @@ flowData:
                       []
                   )
 
-                  if (
-                      not isinstance(hypothesis_ids, list)
-                      or not hypothesis_ids
-                  ):
+                  if not isinstance(hypothesis_ids, list):
                       add_error(
                           errors,
                           "AG03V005",
-                          "每条结论必须关联hypothesis_ids，索引"
+                          "hypothesis_ids必须是数组，索引"
+                          + str(index)
+                      )
+                  elif valid_hypothesis_ids and not hypothesis_ids:
+                      add_error(
+                          errors,
+                          "AG03V005",
+                          "假设验证模式下每条结论必须关联hypothesis_ids，索引"
+                          + str(index)
+                      )
+                  elif not valid_hypothesis_ids and hypothesis_ids:
+                      add_error(
+                          errors,
+                          "AG03V016",
+                          "描述性分析模式下hypothesis_ids必须为空，索引"
                           + str(index)
                       )
                   else:
@@ -6699,14 +6746,25 @@ flowData:
                       []
                   )
 
-                  if (
-                      not isinstance(hypothesis_ids, list)
-                      or not hypothesis_ids
-                  ):
+                  if not isinstance(hypothesis_ids, list):
                       add_error(
                           errors,
                           "AG03V005",
-                          "每条结论必须关联hypothesis_ids，索引"
+                          "hypothesis_ids必须是数组，索引"
+                          + str(index)
+                      )
+                  elif valid_hypothesis_ids and not hypothesis_ids:
+                      add_error(
+                          errors,
+                          "AG03V005",
+                          "假设验证模式下每条结论必须关联hypothesis_ids，索引"
+                          + str(index)
+                      )
+                  elif not valid_hypothesis_ids and hypothesis_ids:
+                      add_error(
+                          errors,
+                          "AG03V016",
+                          "描述性分析模式下hypothesis_ids必须为空，索引"
                           + str(index)
                       )
                   else:
@@ -7261,7 +7319,7 @@ flowData:
                   "project_id": str(project_id or ""),
                   "base_project_version": version,
                   "agent_id": "AG03_ResultValidation",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": "result_validation",
                   "status": status,
                   "summary_text": summary,
@@ -7696,7 +7754,7 @@ flowData:
                   "structured_data": structured_data,
                   "file_ref": None,
                   "source_agent": "AG03_ResultValidation",
-                  "source_agent_version": "0.1.0-dev",
+                  "source_agent_version": "0.2.0-dev",
                   "object_status": "proposed",
                   "confirmation_status": "pending_user",
                   "evidence_ids": evidence_ids,
@@ -8001,6 +8059,14 @@ flowData:
                       if not has_complete_significant_evidence:
                           support_status = "insufficient_evidence"
 
+                  demo_only = any(
+                      isinstance(result, dict)
+                      and result.get("demo_only") is True
+                      for result in parsed_results
+                  )
+                  if demo_only:
+                      support_status = "insufficient_evidence"
+
                   conclusions.append({
                       "conclusion_id": (
                           "CON-AG03-{0}-{1:03d}".format(
@@ -8012,10 +8078,14 @@ flowData:
                           "hypothesis_ids",
                           []
                       ),
-                      "claim": str(
-                          item.get("claim") or ""
+                      "claim": (
+                          "输入结果均标记为 demo_only=true，仅用于字段映射、"
+                          "结果追溯和工作流演示；不能形成模型效果或科研结论。"
+                          if demo_only
+                          else str(item.get("claim") or "")
                       ),
                       "support_status": support_status,
+                      "demo_only": demo_only,
                       "result_ids": clean_result_ids,
                       "evidence_ids": clean_evidence_ids,
                       "statistical_test_ids": (
@@ -8032,9 +8102,9 @@ flowData:
                           "counter_evidence",
                           []
                       ),
-                      "limitations": item.get(
-                          "limitations",
-                          []
+                      "limitations": (
+                          list(item.get("limitations", []))
+                          + (["全部输入为 demo_only=true；禁止模型效果、显著性或科研结论。"] if demo_only else [])
                       ),
                       "unsupported_extensions": item.get(
                           "unsupported_extensions",
@@ -8935,7 +9005,7 @@ flowData:
                   "project_id": str(project_id or ""),
                   "base_project_version": request_version,
                   "agent_id": "AG03_ResultValidation",
-                  "agent_version": "0.1.0-dev",
+                  "agent_version": "0.2.0-dev",
                   "task_type": "result_validation",
                   "status": normalized_status,
                   "summary_text": str(summary_text or ""),

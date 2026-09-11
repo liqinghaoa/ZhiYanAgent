@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import inspect
 import json
+from io import BytesIO
 from pathlib import Path
+import time
+import threading
 
 from alembic import command
 from alembic.config import Config
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
 from sqlalchemy import func, select
 
 from app.adapters.xingchen.ag01_client import XingchenAg01CallResult, XingchenCallState
@@ -17,7 +21,7 @@ from app.api.routes import projects as projects_module
 from app.core.config import Settings
 from app.main import create_app
 from app.persistence.database import create_database_engine, create_session_factory
-from app.persistence.models import AgentTrace, ChatMessage, PendingUpdate, Project, ProjectObject, User
+from app.persistence.models import AgentRun, AgentTrace, ChatMessage, PendingUpdate, Project, ProjectObject, User
 from app.schemas.agent import AgentRequest, AgentResponse
 from app.schemas.common import Artifact, ErrorItem, EvidenceItem
 from app.schemas.enums import (
@@ -85,6 +89,34 @@ class OfflineClient:
         )
 
 
+class CommitObservingClient(OfflineClient):
+    """Verifies a second connection can observe a run during provider invocation."""
+
+    def __init__(self, *, response: AgentResponse | None, session_factory) -> None:
+        super().__init__(response=response)
+        self._session_factory = session_factory
+        self.observed_running_run = False
+
+    def invoke(self, agent_request: AgentRequest) -> XingchenAg01CallResult:
+        with self._session_factory() as session:
+            self.observed_running_run = session.scalar(
+                select(AgentRun.run_id).where(AgentRun.status == "running")
+            ) is not None
+        return super().invoke(agent_request)
+
+
+class SlowOfflineClient(OfflineClient):
+    def __init__(self, *, response: AgentResponse | None, delay_seconds: float) -> None:
+        super().__init__(response=response)
+        self.delay_seconds = delay_seconds
+        self.started = threading.Event()
+
+    def invoke(self, agent_request: AgentRequest) -> XingchenAg01CallResult:
+        self.started.set()
+        time.sleep(self.delay_seconds)
+        return super().invoke(agent_request)
+
+
 class BlockedRouter:
     """Test-only deterministic output proving a blocked Router never invokes AG01."""
 
@@ -119,7 +151,12 @@ def build_client(
     engine = create_database_engine(database_url)
     session_factory = create_session_factory(engine)
     app = create_app(
-        Settings(APP_ENV="dev", DATABASE_URL=database_url, _env_file=None),
+        Settings(
+            APP_ENV="dev",
+            DATABASE_URL=database_url,
+            FILE_STORAGE_ROOT=tmp_path / "uploads",
+            _env_file=None,
+        ),
         session_factory,
         ag01_client_lease_factory=lambda: (offline_client, None),
         demo_agent_client_lease_factory=lambda spec: (demo_client or offline_client, None),
@@ -168,9 +205,9 @@ def demo_response(agent_id: str, task_type: TaskType) -> AgentResponse:
                 venue_or_publisher="IEEE Access",
                 doi="10.1109/ACCESS.2022.3156894",
                 url="https://pmc.ncbi.nlm.nih.gov/articles/PMC9159704/",
-                file_id=None,
+                file_id="FILE-DEMO-AG01-001",
                 section="Abstract",
-                page=None,
+                page=1,
                 evidence_summary="开放全文报告了 Transformer 与 FCN 架构在两个数据集上的受控比较。",
                 content_nature=ContentNature.DOCUMENT_FACT,
                 supports_claim_ids=[],
@@ -308,6 +345,53 @@ def test_partial_success_persists_trace_and_pending_update_without_object_or_ver
         assert display[0]["display_label"]
     finally:
         engine.dispose()
+
+
+def test_research_insight_passes_project_uploaded_pdf_by_file_ref_and_bounded_parse_context(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=response_with_memory_update())
+    client, engine, _session_factory = build_client(tmp_path, offline_client)
+    try:
+        project = complete_profile(client, create_project(client))
+        writer = PdfWriter()
+        writer.add_blank_page(width=72, height=72)
+        pdf = BytesIO()
+        writer.write(pdf)
+        upload = client.post(
+            f"/api/projects/{project['project_id']}/files",
+            files={"file": ("uploaded-paper.pdf", pdf.getvalue(), "application/pdf")},
+            data={"purpose": "literature_evidence"},
+        )
+        assert upload.status_code == 200
+        uploaded = upload.json()["file"]
+        assert uploaded["parse_status"] == "parsed"
+
+        response = client.post(
+            f"/api/projects/{project['project_id']}/research-insight",
+            json={"session_id": "web-insight-session", "user_query": "请基于上传论文分析研究空白。"},
+        )
+        assert response.status_code == 200
+        assert response.json()["call_state"] == "success"
+        assert offline_client.calls == 1
+        agent_request = offline_client.requests[0]
+        assert [item.file_id for item in agent_request.input_files] == [uploaded["file_id"]]
+        assert agent_request.input_files[0].file_url == f"project-file:{uploaded['file_id']}"
+        assert agent_request.payload["uploaded_document_refs"][0]["file_id"] == uploaded["file_id"]
+        upload_context = agent_request.payload["uploaded_file_context"]
+        assert upload_context[0]["file_id"] == uploaded["file_id"]
+        assert upload_context[0]["parsed"]["kind"] == "pdf"
+        assert "storage_name" not in json.dumps(upload_context)
+    finally:
+        engine.dispose()
+
+
+def test_research_insight_evidence_display_keeps_file_and_page_provenance() -> None:
+    displayed = projects_module._display_evidence(
+        demo_response("AG01_ResearchInsight", TaskType.RESEARCH_INSIGHT)
+    )
+    assert displayed[0]["evidence_id"] == "EVD-DEMO-AG01-001"
+    assert displayed[0]["source_id"] == "SRC-DEMO-AG01-001"
+    assert displayed[0]["file_id"] == "FILE-DEMO-AG01-001"
+    assert displayed[0]["page"] == 1
 
 
 def test_partial_success_without_updates_writes_trace_but_no_pending_record(tmp_path: Path) -> None:
@@ -548,12 +632,16 @@ def test_standalone_ag03_uses_only_this_run_results_and_never_writes_by_default(
                         "metric_name": "dice_score",
                         "value": 0.72,
                         "case_id": "case-01",
+                        "method_id": "baseline",
+                        "demo_only": True,
                     },
                     {
                         "experiment_id": "enhanced",
                         "metric_name": "dice_score",
                         "value": 0.79,
                         "case_id": "case-01",
+                        "method_id": "enhanced",
+                        "demo_only": True,
                     },
                 ],
                 "save_to_project": False,
@@ -583,6 +671,12 @@ def test_standalone_ag03_uses_only_this_run_results_and_never_writes_by_default(
             "evaluation_metrics",
         }
         assert request.context_snapshot["relevant_objects"]["user_provided_results"][0]["value"] == 0.72
+        assert request.payload["structured_results"][0]["demo_only"] is True
+        assert request.payload["structured_results"][0]["method_id"] == "baseline"
+        assert request.context_snapshot["relevant_objects"]["user_provided_results"][0]["demo_only"] is True
+        assert request.context_snapshot["relevant_objects"]["evaluation_metrics"][0]["demo_only"] is True
+        assert any("demo_only=true" in constraint for constraint in request.context_snapshot["known_constraints"])
+        assert request.payload["result_file_refs"] == []
         assert "results" not in request.context_snapshot["relevant_objects"]
         assert request.context_snapshot["relevant_objects"]["hypotheses"][0]["hypothesis_id"] in request.payload["hypothesis_ids"]
         assert request.context_snapshot["relevant_objects"]["experiment_plans"][0]["experiment_plan_id"] == request.payload["experiment_plan_id"]
@@ -628,6 +722,13 @@ def test_standalone_ag03_only_stages_updates_after_explicit_project_save_choice(
     client, engine, session_factory = build_client(tmp_path, ag01_client, demo_client=ag03_client)
     try:
         project = create_project(client, session_id="standalone-ag03-save")
+        uploaded = client.post(
+            f"/api/projects/{project['project_id']}/files",
+            files={"file": ("results.csv", "experiment,metric,value\nbaseline,Dice,0.72\nenhanced,Dice,0.79\n", "text/csv")},
+            data={"purpose": "experiment_results"},
+        )
+        assert uploaded.status_code == 200
+        file_id = uploaded.json()["file"]["file_id"]
         response = client.post(
             "/api/projects/standalone-agent-runs/ag03",
             json={
@@ -639,6 +740,7 @@ def test_standalone_ag03_only_stages_updates_after_explicit_project_save_choice(
                     {"experiment_id": "baseline", "metric_name": "dice_score", "value": 0.72},
                     {"experiment_id": "enhanced", "metric_name": "dice_score", "value": 0.79},
                 ],
+                "result_file_ids": [file_id],
                 "save_to_project": True,
                 "target_project_id": project["project_id"],
             },
@@ -658,9 +760,14 @@ def test_standalone_ag03_only_stages_updates_after_explicit_project_save_choice(
         assert set(request.context_snapshot["relevant_objects"]) == {
             "user_provided_results",
             "user_provided_experiment_description",
-            "experiment_plans",
             "evaluation_metrics",
         }
+        assert request.payload["hypothesis_ids"] == []
+        assert request.payload["experiment_plan_id"] == ""
+        assert request.payload["requested_analyses"] == ["descriptive_summary"]
+        assert request.payload["result_file_refs"] == [file_id]
+        assert [item.file_id for item in request.input_files] == [file_id]
+        assert request.context_snapshot["result_file_context"][0]["file_id"] == file_id
         with session_factory() as session:
             assert count(session, AgentTrace) == 1
             assert count(session, PendingUpdate) == 1
@@ -684,6 +791,13 @@ def test_standalone_ag03_only_stages_updates_after_explicit_project_save_choice(
             "structured_results": [{"experiment_id": "baseline", "metric_name": "dice", "value": "NaN"}],
             "save_to_project": False,
         },
+        {
+            "session_id": "standalone-missing-hypothesis",
+            "user_query": "请验证结果。",
+            "analysis_mode": "hypothesis_validation",
+            "structured_results": [{"experiment_id": "baseline", "metric_name": "dice", "value": 0.7}],
+            "save_to_project": False,
+        },
     ],
 )
 def test_standalone_ag03_rejects_invalid_input_before_invocation(tmp_path: Path, body: dict) -> None:
@@ -697,6 +811,232 @@ def test_standalone_ag03_rejects_invalid_input_before_invocation(tmp_path: Path,
         with session_factory() as session:
             assert count(session, AgentTrace) == 0
             assert count(session, PendingUpdate) == 0
+    finally:
+        engine.dispose()
+
+
+def test_chat_specialist_collects_ag02_inputs_before_provider_invocation(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN))
+    client, engine, session_factory = build_client(tmp_path, offline_client, demo_client=offline_client)
+    try:
+        with session_factory() as session:
+            session.add(User(username="readiness-chat-user", password_hash="x", role="user", status="active"))
+            session.commit()
+        created = client.post(
+            "/api/chat/chats",
+            json={"agent_key": "ag02", "project_id": None, "title": "实验设计"},
+        )
+        assert created.status_code == 200
+        chat_id = created.json()["chat"]["chat_id"]
+
+        response = client.post(
+            f"/api/chat/chats/{chat_id}/run",
+            json={"message": "请帮我设计实验。", "execution_target": "specialist"},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["response_status"] == "need_user_input"
+        assert payload["call_state"] == "not_called"
+        assert {item["field"] for item in payload["questions"]} == {
+            "research_question", "dataset_conditions", "baselines", "metrics", "resource_constraints",
+        }
+        assert offline_client.calls == 0
+        stored = client.get(f"/api/chat/chats/{chat_id}").json()["chat"]
+        assert stored["task_state"]["status"] == "need_user_input"
+        assert stored["task_state"]["pending_fields"] == [
+            "research_question", "dataset_conditions", "baselines", "metrics", "resource_constraints",
+        ]
+        messages = client.get(f"/api/chat/chats/{chat_id}/messages").json()["messages"]
+        assert [(item["role"], item["source_type"]) for item in messages] == [
+            ("user", "user"),
+            ("assistant", "ag02"),
+        ]
+    finally:
+        engine.dispose()
+
+
+def test_chat_specialist_uses_fields_collected_across_ag02_messages(tmp_path: Path) -> None:
+    offline_client = OfflineClient(response=demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN))
+    client, engine, session_factory = build_client(tmp_path, offline_client, demo_client=offline_client)
+    try:
+        with session_factory() as session:
+            session.add(User(username="multiturn-chat-user", password_hash="x", role="user", status="active"))
+            session.commit()
+        chat_id = client.post(
+            "/api/chat/chats",
+            json={"agent_key": "ag02", "project_id": None, "title": "实验设计"},
+        ).json()["chat"]["chat_id"]
+        first = client.post(
+            f"/api/chat/chats/{chat_id}/run",
+            json={
+                "message": "研究问题：轻量化 Transformer 是否能提高小样本肝脏分割 Dice？\n数据条件：100 例 CT，按 7:1:2 划分",
+                "execution_target": "specialist",
+            },
+        )
+        assert first.json()["response_status"] == "need_user_input"
+        assert offline_client.calls == 0
+
+        completed = client.post(
+            f"/api/chat/chats/{chat_id}/run",
+            json={
+                "message": "基线：UNet、nnU-Net\n评价指标：Dice、HD95\n资源约束：单张 24GB GPU，训练不超过 12 小时",
+                "execution_target": "specialist",
+            },
+        )
+        assert completed.status_code == 200
+        assert completed.json()["response_status"] == "partial_success"
+        assert offline_client.calls == 1
+        request = offline_client.requests[0]
+        assert request.payload["research_question"] == "轻量化 Transformer 是否能提高小样本肝脏分割 Dice？"
+        assert request.payload["dataset_conditions"]["user_provided_conditions"] == ["100 例 CT", "按 7:1:2 划分"]
+        assert request.payload["existing_baselines"] == ["UNet", "nnU-Net"]
+        assert request.payload["evaluation_metrics"] == ["Dice", "HD95"]
+        assert request.payload["required_outputs"] == [
+            "hypotheses",
+            "experiment_matrix",
+            "metrics",
+            "statistical_plan",
+            "implementation_checklist",
+        ]
+        assert request.payload["available_resources"] == ["单张 24GB GPU", "训练不超过 12 小时"]
+    finally:
+        engine.dispose()
+
+
+def test_chat_commits_running_record_before_provider_and_exposes_status(tmp_path: Path) -> None:
+    response = demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN)
+    bootstrap = OfflineClient(response=response)
+    client, engine, session_factory = build_client(tmp_path, bootstrap, demo_client=bootstrap)
+    observer = CommitObservingClient(response=response, session_factory=session_factory)
+    client.app.state.demo_agent_client_lease_factory = lambda spec: (observer, None)
+    try:
+        with session_factory() as session:
+            session.add(User(username="r4-commit-user", password_hash="x", role="user", status="active"))
+            session.commit()
+        chat_id = client.post(
+            "/api/chat/chats", json={"agent_key": "ag02", "project_id": None, "title": "R4"}
+        ).json()["chat"]["chat_id"]
+        response = client.post(
+            f"/api/chat/chats/{chat_id}/run",
+            json={
+                "message": "研究问题：是否提高 Dice？\n数据条件：100 例 CT\n基线：UNet\n评价指标：Dice\n资源约束：单张 GPU",
+                "execution_target": "specialist",
+            },
+        )
+
+        assert response.status_code == 200
+        assert observer.observed_running_run
+        run_id = response.json()["run_id"]
+        run = client.get(f"/api/chat/chats/{chat_id}/runs/{run_id}")
+        assert run.status_code == 200
+        assert run.json()["run"]["status"] == "partial_success"
+        assert run.json()["run"]["created_at"] is not None
+        assert run.json()["run"]["completed_at"] is not None
+        assert client.get(f"/api/chat/chats/{chat_id}/runs").json()["runs"][0]["run_id"] == run_id
+    finally:
+        engine.dispose()
+
+
+def test_chat_background_header_returns_queued_then_persists_result(tmp_path: Path) -> None:
+    response = demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN)
+    offline = OfflineClient(response=response)
+    client, engine, session_factory = build_client(tmp_path, offline, demo_client=offline)
+    try:
+        with session_factory() as session:
+            session.add(User(username="r4-background-user", password_hash="x", role="user", status="active"))
+            session.commit()
+        chat_id = client.post(
+            "/api/chat/chats", json={"agent_key": "ag02", "project_id": None, "title": "R4 后台"}
+        ).json()["chat"]["chat_id"]
+        queued = client.post(
+            f"/api/chat/chats/{chat_id}/run",
+            headers={"X-Zhiyan-Background": "1"},
+            json={
+                "message": "研究问题：是否提高 Dice？\n数据条件：100 例 CT\n基线：UNet\n评价指标：Dice\n资源约束：单张 GPU",
+                "execution_target": "specialist",
+            },
+        )
+        assert queued.status_code == 200
+        assert queued.json()["response_status"] == "queued"
+        run_id = queued.json()["run_id"]
+        for _ in range(30):
+            state = client.get(f"/api/chat/chats/{chat_id}/runs/{run_id}").json()["run"]["status"]
+            if state != "running":
+                break
+            time.sleep(0.05)
+        assert state == "partial_success"
+        assert offline.calls == 1
+    finally:
+        engine.dispose()
+
+
+def test_failed_background_run_retries_from_its_persisted_request_snapshot(tmp_path: Path) -> None:
+    offline = OfflineClient(response=None, call_state=XingchenCallState.FAILED)
+    client, engine, session_factory = build_client(tmp_path, offline, demo_client=offline)
+    try:
+        with session_factory() as session:
+            session.add(User(username="r4-retry-user", password_hash="x", role="user", status="active"))
+            session.commit()
+        chat_id = client.post("/api/chat/chats", json={"agent_key": "ag02", "title": "R4 重试"}).json()["chat"]["chat_id"]
+        queued = client.post(
+            f"/api/chat/chats/{chat_id}/run", headers={"X-Zhiyan-Background": "1"},
+            json={"message": "研究问题：是否提高 Dice？\n数据条件：100 例 CT\n基线：UNet\n评价指标：Dice\n资源约束：单张 GPU", "execution_target": "specialist"},
+        ).json()
+        run_id = queued["run_id"]
+        for _ in range(30):
+            failed = client.get(f"/api/chat/chats/{chat_id}/runs/{run_id}").json()["run"]
+            if failed["status"] != "running": break
+            time.sleep(0.05)
+        assert failed["status"] == "failed"
+        offline.response = demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN)
+        offline.call_state = XingchenCallState.SUCCESS
+        retried = client.post(f"/api/chat/chats/{chat_id}/runs/{run_id}/retry")
+        assert retried.status_code == 200
+        assert retried.json()["run"]["retry_of_run_id"] == run_id
+        assert retried.json()["run"]["attempt_no"] == 2
+        with session_factory() as session:
+            source_snapshot = session.get(AgentRun, run_id).request_snapshot_json
+            retry_snapshot = session.get(AgentRun, retried.json()["run"]["run_id"]).request_snapshot_json
+            assert retry_snapshot["request_id"] != source_snapshot["request_id"]
+            assert retry_snapshot["trace_id"] != source_snapshot["trace_id"]
+    finally:
+        engine.dispose()
+
+
+def test_background_agent_timeout_ends_run_without_waiting_for_slow_client(tmp_path: Path) -> None:
+    slow = SlowOfflineClient(response=demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN), delay_seconds=1.2)
+    client, engine, session_factory = build_client(tmp_path, slow, demo_client=slow)
+    client.app.state.settings.ag02_execution_timeout_seconds = 1
+    try:
+        with session_factory() as session:
+            session.add(User(username="r4-timeout-user", password_hash="x", role="user", status="active")); session.commit()
+        chat_id = client.post("/api/chat/chats", json={"agent_key": "ag02", "title": "超时"}).json()["chat"]["chat_id"]
+        queued = client.post(f"/api/chat/chats/{chat_id}/run", headers={"X-Zhiyan-Background": "1"}, json={"message": "研究问题：是否提高 Dice？\n数据条件：100 例 CT\n基线：UNet\n评价指标：Dice\n资源约束：单张 GPU", "execution_target": "specialist"}).json()
+        assert slow.started.wait(0.5)
+        for _ in range(40):
+            run = client.get(f"/api/chat/chats/{chat_id}/runs/{queued['run_id']}").json()["run"]
+            if run["status"] != "running": break
+            time.sleep(0.05)
+        assert run["status"] == "failed"
+        assert run["failure_category"] == "timeout"
+    finally:
+        engine.dispose()
+
+
+def test_slow_background_agent_does_not_block_second_project_write(tmp_path: Path) -> None:
+    slow = SlowOfflineClient(response=demo_response("AG02_ExperimentDesign", TaskType.EXPERIMENT_DESIGN), delay_seconds=0.8)
+    client, engine, session_factory = build_client(tmp_path, slow, demo_client=slow)
+    try:
+        with session_factory() as session:
+            session.add(User(username="r4-concurrent-user", password_hash="x", role="user", status="active")); session.commit()
+        chat_id = client.post("/api/chat/chats", json={"agent_key": "ag02", "title": "并发"}).json()["chat"]["chat_id"]
+        client.post(f"/api/chat/chats/{chat_id}/run", headers={"X-Zhiyan-Background": "1"}, json={"message": "研究问题：是否提高 Dice？\n数据条件：100 例 CT\n基线：UNet\n评价指标：Dice\n资源约束：单张 GPU", "execution_target": "specialist"})
+        assert slow.started.wait(0.5)
+        started = time.monotonic()
+        project = client.post("/api/projects/", json={"project_name": "并发写入项目"})
+        assert project.status_code == 200
+        assert time.monotonic() - started < 0.5
     finally:
         engine.dispose()
 
@@ -825,21 +1165,23 @@ def test_fixed_ag01_template_uses_the_demo_boundary_and_stages_without_formal_wr
         assert payload["artifacts"]
         assert payload["evidence"] == [
             {
+                "evidence_id": "EVD-DEMO-AG01-001",
+                "source_id": "SRC-DEMO-AG01-001",
                 "title": "Medical Image Segmentation Using Transformer Networks",
                 "authors": ["Karimi D", "Dou H", "Gholipour A"],
                 "year": 2022,
                 "venue_or_publisher": "IEEE Access",
                 "doi": "10.1109/ACCESS.2022.3156894",
                 "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9159704/",
+                "file_id": "FILE-DEMO-AG01-001",
                 "section": "Abstract",
+                "page": 1,
                 "evidence_summary": "开放全文报告了 Transformer 与 FCN 架构在两个数据集上的受控比较。",
                 "evidence_level": "B_peer_reviewed",
                 "verification_status": "verified_metadata",
                 "access_status": "open_access",
             }
         ]
-        assert "evidence_id" not in payload["evidence"][0]
-        assert "source_id" not in payload["evidence"][0]
         assert ag01_client.calls == 1
         with session_factory() as session:
             trace = session.scalar(select(AgentTrace))

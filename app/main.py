@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -52,6 +53,9 @@ def create_app(
     application.state.router = router if router is not None else DeterministicRouter()
     application.state.auth_required = active_settings.app_env == "release"
     application.state.settings = active_settings
+    application.state.background_run_executor = ThreadPoolExecutor(
+        max_workers=4, thread_name_prefix="zhiyan-agent-run"
+    )
     application.include_router(create_health_router(active_settings.app_env))
     application.include_router(create_auth_router())
     application.include_router(create_projects_router())

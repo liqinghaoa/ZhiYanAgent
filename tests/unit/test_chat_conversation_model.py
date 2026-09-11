@@ -6,6 +6,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+import pytest
 from sqlalchemy import select
 
 from app.core.config import Settings
@@ -13,7 +14,7 @@ from app.persistence.database import create_database_engine, create_session_fact
 from app.persistence.models import Chat, ChatMessage, User
 from app.persistence.repositories import ProjectMemoryRepository
 from app.services.context_assembler import ContextAssembler
-from app.services.demo_agents import build_direct_agent_request, get_demo_agent_spec
+from app.services.demo_agents import DirectAgentSourceRequiredError, build_direct_agent_request, get_demo_agent_spec
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,13 +38,20 @@ def test_non_project_chat_messages_and_runs_are_persisted_and_owned(tmp_path: Pa
             session.flush()
             repository = ProjectMemoryRepository(session)
             chat = repository.create_chat(user.id, "ag03", project_id=None, title="独立结果验证")
+            assert chat.task_state["status"] == "draft"
             message = repository.append_chat_message(chat.chat_id, user.id, role="user", content="分析结果", source_type="user")
             run = repository.create_agent_run(chat.chat_id, user.id, execution_target="specialist", execution_mode="direct", user_query="分析结果", context_refs=[])
             assert message is not None and message.message_id.startswith("MSG-")
             assert run is not None and run.run_id.startswith("RUN-")
             repository.complete_agent_run(run.run_id, user.id, status="partial_success", result_summary="已完成")
+            repository.update_chat_task_state(
+                chat.chat_id,
+                user.id,
+                {"status": "need_user_input", "fields": {"analysis_mode": "descriptive"}, "pending_fields": ["structured_results"]},
+            )
             session.commit()
             assert repository.get_chat(chat.chat_id, user.id).project_id is None
+            assert repository.get_chat(chat.chat_id, user.id).task_state["pending_fields"] == ["structured_results"]
             assert len(repository.list_chat_messages(chat.chat_id, user.id) or []) == 1
             assert session.scalar(select(Chat).where(Chat.chat_id == chat.chat_id)) is not None
             assert session.scalar(select(ChatMessage).where(ChatMessage.chat_id == chat.chat_id)) is not None
@@ -71,10 +79,35 @@ def test_context_assembler_drops_sensitive_fields_and_keeps_result_summary(tmp_p
         engine.dispose()
 
 
-def test_direct_agent_request_does_not_require_upstream_objects() -> None:
+def test_direct_ag04_request_rejects_a_writing_instruction_without_sources() -> None:
     spec = get_demo_agent_spec("ag04")
     assert spec is not None
-    request = build_direct_agent_request(spec, user_query="请整理这次实验的论文提纲", session_id="chat-session")
-    assert request.project_id.startswith("PRJ-CHAT-")
-    assert request.payload["user_input"] == "请整理这次实验的论文提纲"
-    assert request.context_snapshot["relevant_objects"] == {}
+    with pytest.raises(DirectAgentSourceRequiredError):
+        build_direct_agent_request(spec, user_query="请整理这次实验的论文提纲", session_id="chat-session")
+
+
+def test_direct_ag04_request_uses_only_the_explicitly_selected_source() -> None:
+    spec = get_demo_agent_spec("ag04")
+    assert spec is not None
+    request = build_direct_agent_request(
+        spec,
+        user_query="请整理已确认结论的论文提纲",
+        session_id="chat-session",
+        selected_context={
+            "selected_object_refs": {"result_ids": ["RES-001"]},
+            "relevant_objects": {
+                "results": [
+                    {
+                        "object_id": "RES-001",
+                        "object_status": "user_confirmed",
+                        "confirmation_status": "user_confirmed",
+                    }
+                ]
+            },
+        },
+    )
+    assert request.payload["source_object_ids"] == ["RES-001"]
+    source = request.context_snapshot["relevant_objects"]["results"][0]
+    assert source["result_id"] == "RES-001"
+    assert source["object_status"] == "user_confirmed"
+    assert "statement" not in source

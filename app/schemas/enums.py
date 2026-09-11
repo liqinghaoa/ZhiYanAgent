@@ -136,5 +136,6 @@ class ArtifactType(str, Enum):
     FIGURE_CAPTION = "figure_caption"
     TABLE_CAPTION = "table_caption"
     CITATION_AUDIT = "citation_audit"
+    FAITHFULNESS_REPORT = "faithfulness_report"
     TERMINOLOGY_AUDIT = "terminology_audit"
     PROJECT_ARCHIVE = "project_archive"

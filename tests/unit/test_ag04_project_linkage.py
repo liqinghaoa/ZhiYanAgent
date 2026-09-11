@@ -1,7 +1,6 @@
 """Offline regression tests for the project-linked AG04 request contract."""
 
 from datetime import datetime, timezone
-import importlib.util
 import json
 from pathlib import Path
 
@@ -139,7 +138,7 @@ def test_warning_code_and_failed_e302_response_remain_publicly_parseable() -> No
             "project_id": "PRJ-AG04-LINKED-001",
             "base_project_version": 7,
             "agent_id": "AG04_AcademicOutput",
-            "agent_version": "0.1.0-dev",
+            "agent_version": "0.2.0-dev",
             "task_type": "academic_output",
             "status": "failed",
             "summary_text": "脱敏离线失败摘要。",
@@ -180,29 +179,14 @@ def test_warning_code_and_failed_e302_response_remain_publicly_parseable() -> No
     assert json.loads(json.dumps([], ensure_ascii=False)) == []
 
 
-def test_ag04_wrapper_normalizes_warning_code_and_keeps_empty_figures_empty() -> None:
-    module_path = Path(__file__).resolve().parents[2] / "AG04.py"
-    spec = importlib.util.spec_from_file_location("ag04_wrapper_contract", module_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    output = module.main(
-        json.dumps({"outline": [], "materials": [], "figure_captions": [], "citation_audit": []}),
-        False,
-        json.dumps({"objects_by_type": {}, "selected_source_ids": [], "evidence_ids": []}),
-        "[]",
-        "[]",
-        "[]",
-        "[]",
-        json.dumps([{"code": "AG04V101", "message": "无 figure 来源。"}]),
-        json.dumps(["user_confirmed"]),
-        1,
+def test_ag04_export_normalizes_warning_code_and_skips_empty_figures() -> None:
+    """The deployed workflow export replaced the deleted root-level AG04 wrapper."""
+    config = (Path(__file__).resolve().parents[2] / "docs" / "Agent" / "AG04_AcademicOutput_DEV_v0.2.yml").read_text(
+        encoding="utf-8"
     )
-    warnings = json.loads(output["warnings_json"])
-    assert warnings
-    assert all("warning_code" in item and "code" not in item for item in warnings)
-    assert json.loads(output["artifacts_json"]) == []
+    assert 'item.get("warning_code") or item.get("code") or "W499_GENERAL_WARNING"' in config
+    assert 'for item in draft.get(field, []) if isinstance(draft.get(field), list) else []' in config
+    assert 'if not content:' in config
 
 
 def test_linked_ag04_adds_missing_status_metadata_and_filters_non_confirmed_objects() -> None:
@@ -241,7 +225,7 @@ def test_linked_ag04_adds_missing_status_metadata_and_filters_non_confirmed_obje
 
 
 def test_ag04_platform_config_keeps_result_identity_and_safe_source_error_paths() -> None:
-    config = (Path(__file__).resolve().parents[2] / "docs" / "Agent" / "AG04_AcademicOutput.yml").read_text(
+    config = (Path(__file__).resolve().parents[2] / "docs" / "Agent" / "AG04_AcademicOutput_DEV_v0.2.yml").read_text(
         encoding="utf-8"
     )
     first_result_key = config.index('"result_id"')

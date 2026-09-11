@@ -137,6 +137,16 @@ def execute_ag01_request(
             errors=(version_error,),
         )
 
+    demo_only_error = _demo_only_update_error(agent_request, response.memory_updates)
+    if demo_only_error is not None:
+        return Ag01ExecutionResult(
+            call_result=call_result,
+            trace_record=trace_record,
+            staged_update_ids=(),
+            staging_state=MemoryUpdateStagingState.REJECTED,
+            errors=(demo_only_error,),
+        )
+
     try:
         with session.begin_nested():
             staged = repository.stage_memory_updates(
@@ -201,6 +211,32 @@ def _memory_update_version_error(
             field="memory_updates.base_project_version",
             recoverable=True,
             suggested_action="Refresh the project context before generating new update proposals.",
+        )
+    return None
+
+
+def _demo_only_update_error(
+    agent_request: AgentRequest, memory_updates: Sequence[MemoryUpdate]
+) -> ErrorItem | None:
+    """Keep demo data from becoming an unmarked project fact downstream."""
+    rows = agent_request.payload.get("structured_results")
+    contains_demo_only = isinstance(rows, list) and any(
+        isinstance(row, dict) and row.get("demo_only") is True for row in rows
+    )
+    if not contains_demo_only:
+        return None
+    affected_updates = [
+        update
+        for update in memory_updates
+        if update.target_collection in {"results", "conclusions"}
+    ]
+    if affected_updates and any(update.new_value.get("demo_only") is not True for update in affected_updates):
+        return ErrorItem(
+            error_code=ErrorCode.INVALID_REQUEST,
+            message="Demo-only result updates must preserve demo_only=true before staging.",
+            field="memory_updates.new_value.demo_only",
+            recoverable=True,
+            suggested_action="Update the AG03 result and conclusion output mappings to retain the demo-only boundary.",
         )
     return None
 

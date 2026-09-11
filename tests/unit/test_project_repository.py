@@ -15,7 +15,7 @@ from app.core.config import Settings
 from app.core.ids import generate_project_id
 from app.persistence.database import create_database_engine, create_session_factory
 from app.persistence.models import AgentTrace, PendingUpdate, ProjectObject, SessionState
-from app.persistence.repositories import ProjectMemoryRepository
+from app.persistence.repositories import InvalidContextSelectionError, ProjectMemoryRepository
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -148,15 +148,71 @@ def test_summary_and_snapshot_are_safe_and_contain_only_current_empty_references
                 "research_background_summary": "安全背景",
                 "selected_object_refs": {
                     "research_question_ids": [],
-                    "innovation_ids": [],
-                    "hypothesis_ids": [],
-                    "experiment_plan_ids": [],
-                    "result_ids": [],
+                        "innovation_ids": [],
+                        "hypothesis_ids": [],
+                        "experiment_plan_ids": [],
+                        "metric_ids": [],
+                        "result_ids": [],
                 },
                 "relevant_objects": {},
                 "known_constraints": ["约束一"],
                 "pending_confirmations": [],
             }
+    finally:
+        engine.dispose()
+
+
+def test_execution_context_includes_only_selected_confirmed_object_bodies(tmp_path: Path) -> None:
+    engine, session_factory = migrated_session_factory(tmp_path)
+    try:
+        with session_factory() as session:
+            repository = ProjectMemoryRepository(session)
+            repository.create_project(
+                project_id="PRJ-EXECUTION-CONTEXT-001",
+                project_name="执行上下文项目",
+                owner_display_name="测试用户",
+            )
+            session.add_all([
+                ProjectObject(
+                    object_id="RQ-EXEC-001",
+                    project_id="PRJ-EXECUTION-CONTEXT-001",
+                    object_collection="research_questions",
+                    object_type="ResearchQuestion",
+                    object_status="user_confirmed",
+                    confirmation_status="user_confirmed",
+                    content_nature="user_input",
+                    source_agent="AG01_ResearchInsight",
+                    object_json={
+                        "research_question_id": "RQ-EXEC-001",
+                        "question": "正文哨兵必须进入实际执行请求。",
+                        "evidence_ids": ["EVD-EXEC-001"],
+                    },
+                ),
+                ProjectObject(
+                    object_id="RQ-PROPOSED-001",
+                    project_id="PRJ-EXECUTION-CONTEXT-001",
+                    object_collection="research_questions",
+                    object_type="ResearchQuestion",
+                    object_status="proposed",
+                    confirmation_status="pending_user",
+                    content_nature="agent_suggestion",
+                    source_agent="AG01_ResearchInsight",
+                    object_json={"question": "不得进入执行上下文。"},
+                ),
+            ])
+            session.flush()
+
+            snapshot = repository.get_context_snapshot("PRJ-EXECUTION-CONTEXT-001", ["RQ-EXEC-001"])
+            execution = repository.get_agent_execution_context("PRJ-EXECUTION-CONTEXT-001", ["RQ-EXEC-001"])
+
+            assert snapshot is not None
+            assert "question" not in snapshot.relevant_objects["research_questions"][0]
+            assert execution is not None
+            assert execution.source_object_ids == ["RQ-EXEC-001"]
+            assert execution.evidence_ids == ["EVD-EXEC-001"]
+            assert execution.relevant_objects["research_questions"][0]["question"] == "正文哨兵必须进入实际执行请求。"
+            with pytest.raises(InvalidContextSelectionError):
+                repository.get_agent_execution_context("PRJ-EXECUTION-CONTEXT-001", ["RQ-PROPOSED-001"])
     finally:
         engine.dispose()
 

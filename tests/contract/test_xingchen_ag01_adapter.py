@@ -238,6 +238,106 @@ def test_streaming_demo_mode_uses_public_response_before_an_empty_stop_frame() -
     assert captured["body"]["stream"] is True
 
 
+def test_streaming_demo_mode_enforces_total_timeout_while_frames_keep_arriving() -> None:
+    process_frames = "".join(
+        f"data: {json.dumps({'code': 0, 'workflow_step': {'progress': index / 10}})}\n\n"
+        for index in range(3)
+    ).encode("utf-8")
+    clock_values = iter([100.0, 100.5, 102.0])
+
+    with mock_client(lambda request: httpx.Response(200, content=process_frames)) as client:
+        result = XingchenAg01Client(
+            mock_config(
+                use_streaming_workflow_api=True,
+                total_timeout_seconds=1.0,
+            ),
+            client,
+            monotonic=lambda: next(clock_values),
+        ).invoke(agent_request())
+
+    assert_error(
+        result,
+        "failed",
+        "E301_WORKFLOW_TIMEOUT",
+        XingchenFailureCategory.TIMEOUT,
+    )
+    assert result.http_status == 200
+
+
+def test_streaming_demo_mode_watchdog_interrupts_before_the_first_sse_frame() -> None:
+    class ImmediateTimer:
+        daemon = False
+
+        def __init__(self, _seconds, callback) -> None:
+            self._callback = callback
+
+        def start(self) -> None:
+            self._callback()
+
+        def cancel(self) -> None:
+            return None
+
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, content=b"")
+
+    with mock_client(handler) as client:
+        result = XingchenAg01Client(
+            mock_config(
+                use_streaming_workflow_api=True,
+                total_timeout_seconds=1.0,
+            ),
+            client,
+            timer_factory=ImmediateTimer,
+        ).invoke(agent_request())
+
+    assert calls == 0
+    assert client.is_closed is True
+    assert_error(
+        result,
+        "failed",
+        "E301_WORKFLOW_TIMEOUT",
+        XingchenFailureCategory.TIMEOUT,
+    )
+
+
+def test_streaming_watchdog_maps_non_transport_close_exception_to_timeout() -> None:
+    class CloseRaisingClient:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def stream(self, *_args, **_kwargs):
+            raise ValueError("stream closed by watchdog")
+
+        def close(self) -> None:
+            self.closed = True
+
+    class ImmediateTimer:
+        daemon = False
+
+        def __init__(self, _seconds, callback) -> None:
+            self._callback = callback
+
+        def start(self) -> None:
+            self._callback()
+
+        def cancel(self) -> None:
+            return None
+
+    client = CloseRaisingClient()
+    result = XingchenAg01Client(
+        mock_config(use_streaming_workflow_api=True, total_timeout_seconds=1.0),
+        client,
+        timer_factory=ImmediateTimer,
+    ).invoke(agent_request())
+
+    assert_error(result, "failed", "E301_WORKFLOW_TIMEOUT", XingchenFailureCategory.TIMEOUT)
+    assert client.closed is True
+
+
 def test_invalid_stream_frame_maps_to_safe_outer_json_category() -> None:
     with mock_client(lambda request: httpx.Response(200, content=b"data: not-json\n\n")) as client:
         result = XingchenAg01Client(

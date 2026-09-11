@@ -7,6 +7,7 @@ import re
 import time
 from dataclasses import dataclass
 from enum import Enum
+from threading import Event, Timer
 from typing import Any, Callable
 
 import httpx
@@ -38,6 +39,7 @@ class XingchenAg01Config:
     use_streaming_workflow_api: bool = False
     async_max_polls: int = 360
     async_poll_interval_seconds: float = 1.0
+    total_timeout_seconds: float | None = None
 
     def is_complete(self) -> bool:
         """Check only whether all runtime values are non-blank without returning them."""
@@ -88,10 +90,14 @@ class XingchenAg01Client:
         http_client: httpx.Client,
         *,
         sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
+        timer_factory: Callable[[float, Callable[[], None]], Timer] = Timer,
     ) -> None:
         self._config = config
         self._http_client = http_client
         self._sleep = sleep
+        self._monotonic = monotonic
+        self._timer_factory = timer_factory
 
     def invoke(self, agent_request: AgentRequest) -> XingchenAg01CallResult:
         """Perform one workflow execution; async result polling never re-submits it."""
@@ -278,6 +284,26 @@ class XingchenAg01Client:
 
     def _invoke_streaming(self, agent_request: AgentRequest) -> XingchenAg01CallResult:
         """Consume one documented SSE execution without retaining process frames."""
+        deadline = (
+            self._monotonic() + self._config.total_timeout_seconds
+            if self._config.total_timeout_seconds is not None
+            else None
+        )
+        timed_out = Event()
+
+        def stop_stream_at_deadline() -> None:
+            """Interrupt an idle SSE read when no subsequent frame can trigger a deadline check."""
+            timed_out.set()
+            self._http_client.close()
+
+        watchdog: Timer | None = None
+        if self._config.total_timeout_seconds is not None:
+            watchdog = self._timer_factory(
+                self._config.total_timeout_seconds,
+                stop_stream_at_deadline,
+            )
+            watchdog.daemon = True
+            watchdog.start()
         body = {
             "flow_id": self._config.flow_id,
             "uid": self._config.workflow_uid or agent_request.session_id,
@@ -296,6 +322,15 @@ class XingchenAg01Client:
         captured_response: AgentResponse | None = None
         saw_invalid_public_response = False
         try:
+            if timed_out.is_set():
+                return _failure(
+                    XingchenCallState.FAILED,
+                    ErrorCode.WORKFLOW_TIMEOUT,
+                    XingchenFailureCategory.TIMEOUT,
+                    "The AG01 streaming workflow exceeded its total execution time.",
+                    recoverable=True,
+                    suggested_action="Evaluate workflow duration before starting another execution.",
+                )
             with self._http_client.stream(
                 "POST",
                 self._config.api_base,
@@ -313,6 +348,16 @@ class XingchenAg01Client:
                         http_status=response.status_code,
                     )
                 for line in response.iter_lines():
+                    if timed_out.is_set() or (deadline is not None and self._monotonic() >= deadline):
+                        return _failure(
+                            XingchenCallState.FAILED,
+                            ErrorCode.WORKFLOW_TIMEOUT,
+                            XingchenFailureCategory.TIMEOUT,
+                            "The AG01 streaming workflow exceeded its total execution time.",
+                            recoverable=True,
+                            suggested_action="Evaluate workflow duration before starting another execution.",
+                            http_status=response.status_code,
+                        )
                     outer_response = _decode_sse_frame(line)
                     if outer_response is None:
                         continue
@@ -362,6 +407,15 @@ class XingchenAg01Client:
                 suggested_action="Evaluate workflow duration before starting another execution.",
             )
         except httpx.RequestError:
+            if timed_out.is_set():
+                return _failure(
+                    XingchenCallState.FAILED,
+                    ErrorCode.WORKFLOW_TIMEOUT,
+                    XingchenFailureCategory.TIMEOUT,
+                    "The AG01 streaming workflow exceeded its total execution time.",
+                    recoverable=True,
+                    suggested_action="Evaluate workflow duration before starting another execution.",
+                )
             return _failure(
                 XingchenCallState.FAILED,
                 ErrorCode.SUBFLOW_FAILED,
@@ -370,6 +424,35 @@ class XingchenAg01Client:
                 recoverable=True,
                 suggested_action="Check workflow availability before trying again.",
             )
+        except RuntimeError:
+            if timed_out.is_set():
+                return _failure(
+                    XingchenCallState.FAILED,
+                    ErrorCode.WORKFLOW_TIMEOUT,
+                    XingchenFailureCategory.TIMEOUT,
+                    "The AG01 streaming workflow exceeded its total execution time.",
+                    recoverable=True,
+                    suggested_action="Evaluate workflow duration before starting another execution.",
+                )
+            raise
+        except Exception:
+            # Closing the httpx client from the watchdog can surface a provider
+            # or stream implementation exception other than RequestError or
+            # RuntimeError. Once the deadline flag is set, the public outcome
+            # is still a timeout and must not degrade into execution_error.
+            if timed_out.is_set():
+                return _failure(
+                    XingchenCallState.FAILED,
+                    ErrorCode.WORKFLOW_TIMEOUT,
+                    XingchenFailureCategory.TIMEOUT,
+                    "The AG01 streaming workflow exceeded its total execution time.",
+                    recoverable=True,
+                    suggested_action="Evaluate workflow duration before starting another execution.",
+                )
+            raise
+        finally:
+            if watchdog is not None:
+                watchdog.cancel()
         return _schema_failure(XingchenFailureCategory.AGENT_RESPONSE_MISSING)
 
     def _post(

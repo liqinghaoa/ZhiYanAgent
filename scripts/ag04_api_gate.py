@@ -33,6 +33,7 @@ from app.schemas.enums import TaskType  # noqa: E402
 
 EVENT = "p6_03_ag04_api_gate"
 EXPECTED_AGENT_ID = "AG04_AcademicOutput"
+EXPECTED_AGENT_VERSION = "0.2.0-dev"
 EXPECTED_TASK_TYPE = TaskType.ACADEMIC_OUTPUT
 AG04_REQUIRED_VARIABLE_NAMES = (
     "XINGCHEN_WORKFLOW_API_BASE",
@@ -104,7 +105,13 @@ def build_agent_request() -> AgentRequest:
                 "partially_supported",
             ],
             "citation_style": "placeholder",
-            "required_outputs": ["outline", "section_draft", "figure_captions", "citation_audit"],
+            "required_outputs": [
+                "outline",
+                "section_draft",
+                "figure_captions",
+                "citation_audit",
+                "faithfulness_report",
+            ],
         },
         requested_output={
             "language": "zh-CN",
@@ -179,8 +186,14 @@ def _response_matches_request(agent_request: AgentRequest, response: AgentRespon
         and response.project_id == agent_request.project_id
         and response.base_project_version == agent_request.base_project_version
         and response.agent_id == EXPECTED_AGENT_ID
+        and response.agent_version == EXPECTED_AGENT_VERSION
         and response.task_type is EXPECTED_TASK_TYPE
     )
+
+
+def _required_audit_artifacts_present(response: AgentResponse) -> bool:
+    artifact_types = {artifact.artifact_type.value for artifact in response.artifacts}
+    return {"citation_audit", "faithfulness_report"}.issubset(artifact_types)
 
 
 def _emit(**values: Any) -> None:
@@ -200,6 +213,7 @@ def _summary(
     memory_updates_count: int = 0,
     warnings_count: int = 0,
     errors_count: int = 0,
+    required_audit_artifacts_present: bool = False,
     missing_configuration: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build a redacted outcome that contains neither IDs nor response content."""
@@ -215,6 +229,7 @@ def _summary(
         "memory_updates_count": memory_updates_count,
         "warnings_count": warnings_count,
         "errors_count": errors_count,
+        "required_audit_artifacts_present": required_audit_artifacts_present,
     }
     if missing_configuration:
         result["missing_configuration"] = missing_configuration
@@ -332,19 +347,32 @@ def run_real_gate(settings: Settings) -> int:
         return 6
 
     response_status = agent_response.status.value
+    required_artifacts_present = _required_audit_artifacts_present(agent_response)
+    workflow_output_pass = (
+        response_status in WORKFLOW_OUTPUT_STATUSES and required_artifacts_present
+    )
     _emit(**_summary(
         call_state="success",
         transport_and_contract_pass=True,
-        workflow_output_pass=response_status in WORKFLOW_OUTPUT_STATUSES,
+        workflow_output_pass=workflow_output_pass,
         contract_valid=True,
         response_status=response_status,
-        failure_category=(None if response_status in WORKFLOW_OUTPUT_STATUSES else "input_conditions_incomplete"),
+        failure_category=(
+            None
+            if workflow_output_pass
+            else (
+                "missing_required_audit_artifact"
+                if response_status in WORKFLOW_OUTPUT_STATUSES
+                else "input_conditions_incomplete"
+            )
+        ),
         artifacts_count=len(agent_response.artifacts),
         memory_updates_count=len(agent_response.memory_updates),
         warnings_count=len(agent_response.warnings),
         errors_count=len(agent_response.errors),
+        required_audit_artifacts_present=required_artifacts_present,
     ))
-    return 0 if response_status in WORKFLOW_OUTPUT_STATUSES else 7
+    return 0 if workflow_output_pass else 7
 
 
 def main(argv: list[str] | None = None) -> int:

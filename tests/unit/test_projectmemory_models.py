@@ -29,6 +29,7 @@ EXPECTED_BUSINESS_TABLES = {
     "chats",
     "chat_messages",
     "agent_runs",
+    "project_files",
 }
 
 

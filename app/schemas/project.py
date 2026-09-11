@@ -36,6 +36,7 @@ class SelectedObjectRefs(ContractModel):
     innovation_ids: list[str] = Field(default_factory=list)
     hypothesis_ids: list[str] = Field(default_factory=list)
     experiment_plan_ids: list[str] = Field(default_factory=list)
+    metric_ids: list[str] = Field(default_factory=list)
     result_ids: list[str] = Field(default_factory=list)
 
 
@@ -88,6 +89,17 @@ class ProjectContextSnapshot(ContractModel):
     relevant_objects: dict[str, Any] = Field(default_factory=dict)
     known_constraints: list[str] = Field(default_factory=list)
     pending_confirmations: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AgentExecutionContext(ContractModel):
+    """Server-only, authorized object bodies for one specialist execution."""
+
+    project_id: ProjectId
+    project_version: int = Field(ge=1)
+    selected_object_refs: SelectedObjectRefs = Field(default_factory=SelectedObjectRefs)
+    relevant_objects: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+    source_object_ids: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
 
 
 class VersionRecord(ContractModel):

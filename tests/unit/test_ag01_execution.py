@@ -19,7 +19,7 @@ from app.persistence.models import AgentTrace, PendingUpdate, Project, ProjectOb
 from app.persistence.repositories import ProjectMemoryRepository
 from app.schemas.agent import AgentRequest, AgentResponse
 from app.schemas.common import ErrorItem
-from app.schemas.enums import ErrorCode, ResponseStatus
+from app.schemas.enums import ErrorCode, ResponseStatus, TaskType
 from app.services import ag01_execution as execution_module
 from app.services.ag01_execution import MemoryUpdateStagingState, execute_ag01_request
 
@@ -286,6 +286,40 @@ def test_update_version_or_response_project_mismatch_rejects_staging_but_keeps_t
             assert count(session, AgentTrace) == 1
             assert count(session, PendingUpdate) == 0
             assert count(session, ProjectObject) == 0
+    finally:
+        engine.dispose()
+
+
+def test_demo_only_result_updates_must_preserve_the_boundary_before_staging(tmp_path: Path) -> None:
+    engine, session_factory = migrated_session_factory(tmp_path)
+    try:
+        with session_factory() as session:
+            repository = ProjectMemoryRepository(session)
+            create_project(repository)
+            demo_request = request().model_copy(
+                update={
+                    "task_type": TaskType.RESULT_VALIDATION,
+                    "payload": {"structured_results": [{"experiment_id": "EXP-DEMO-001", "value": 0.81, "demo_only": True}]},
+                }
+            )
+            result_update = fixture_response().memory_updates[0].model_copy(
+                update={
+                    "target_collection": "results",
+                    "target_object_id": "RES-DEMO-001",
+                    "new_value": {"result_id": "RES-DEMO-001", "value": 0.81},
+                }
+            )
+            demo_response = fixture_response().model_copy(
+                update={"task_type": TaskType.RESULT_VALIDATION, "memory_updates": [result_update]}
+            )
+
+            result = execute_ag01_request(
+                demo_request, client=StaticClient(success_result(demo_response)), repository=repository, session=session
+            )
+
+            assert result.staging_state is MemoryUpdateStagingState.REJECTED
+            assert result.errors[0].error_code is ErrorCode.INVALID_REQUEST
+            assert count(session, PendingUpdate) == 0
     finally:
         engine.dispose()
 

@@ -100,9 +100,9 @@ def test_unknown_demo_agent_is_not_inferred() -> None:
     ("agent_key", "bot_id"),
     [
         ("ag01", "AG01_ResearchInsight_DEV"),
-        ("ag02", "AG02_ExperimentDesign_DEV_v0.1"),
-        ("ag03", "AG03_ResultValidation_DEV_v0.1"),
-        ("ag04", "AG04_AcademicOutput"),
+        ("ag02", "AG02_ExperimentDesign_DEV_v0.2"),
+        ("ag03", "AG03_ResultValidation_DEV_v0.2"),
+        ("ag04", "AG04_AcademicOutput_DEV_v0.2"),
     ],
 )
 def test_demo_agent_bot_id_matches_its_agent_configuration_filename(
@@ -114,7 +114,7 @@ def test_demo_agent_bot_id_matches_its_agent_configuration_filename(
     assert spec.bot_id == bot_id
 
 
-def test_ag01_and_ag04_fixed_demos_use_the_streaming_workflow_client() -> None:
+def test_fixed_demos_use_the_streaming_workflow_client() -> None:
     settings = Settings(
         _env_file=None,
         XINGCHEN_WORKFLOW_API_BASE="https://mock.invalid/workflow/v1/chat/completions",
@@ -122,17 +122,21 @@ def test_ag01_and_ag04_fixed_demos_use_the_streaming_workflow_client() -> None:
         XINGCHEN_API_SECRET="mock-secret",
         AG01_FLOW_ID="mock-ag01-flow",
         AG02_FLOW_ID="mock-ag02-flow",
+        AG03_FLOW_ID="mock-ag03-flow",
     )
     factory = create_demo_agent_client_lease_factory(settings)
     ag01_spec = get_demo_agent_spec("ag01")
     ag02_spec = get_demo_agent_spec("ag02")
+    ag03_spec = get_demo_agent_spec("ag03")
     ag04_spec = get_demo_agent_spec("ag04")
     assert ag01_spec is not None
     assert ag02_spec is not None
+    assert ag03_spec is not None
     assert ag04_spec is not None
 
     ag01_client, ag01_close = factory(ag01_spec)
     ag02_client, ag02_close = factory(ag02_spec)
+    ag03_client, ag03_close = factory(ag03_spec)
     ag04_client, ag04_close = factory(ag04_spec)
     try:
         assert ag01_client._config.use_streaming_workflow_api is True
@@ -140,6 +144,8 @@ def test_ag01_and_ag04_fixed_demos_use_the_streaming_workflow_client() -> None:
         assert ag01_client._config.workflow_uid is None
         assert ag02_client._config.use_streaming_workflow_api is True
         assert ag02_client._config.workflow_uid == "AG00_Zhiyan_Main"
+        assert ag03_client._config.use_streaming_workflow_api is True
+        assert ag03_client._config.workflow_uid == "AG00_Zhiyan_Main"
         assert ag04_client._config.use_streaming_workflow_api is True
         assert ag04_client._config.use_async_workflow_api is False
         assert ag04_client._config.workflow_uid == "AG00_Zhiyan_Main"
@@ -148,6 +154,8 @@ def test_ag01_and_ag04_fixed_demos_use_the_streaming_workflow_client() -> None:
             ag01_close()
         if ag02_close is not None:
             ag02_close()
+        if ag03_close is not None:
+            ag03_close()
         if ag04_close is not None:
             ag04_close()
 
@@ -482,5 +490,11 @@ def test_ag04_web_template_matches_the_gate_proven_business_shape(
             "partially_supported",
         ],
         "citation_style": "placeholder",
-        "required_outputs": ["outline", "section_draft", "figure_captions", "citation_audit"],
+        "required_outputs": [
+            "outline",
+            "section_draft",
+            "figure_captions",
+            "citation_audit",
+            "faithfulness_report",
+        ],
     }

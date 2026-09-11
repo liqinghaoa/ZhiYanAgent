@@ -25,7 +25,7 @@ def _valid_response_json() -> str:
             "project_id": "PRJ-MOCK-AG04-001",
             "base_project_version": 1,
             "agent_id": "AG04_AcademicOutput",
-            "agent_version": "0.1.0-dev",
+            "agent_version": "0.2.0-dev",
             "task_type": "academic_output",
             "status": "partial_success",
             "summary_text": "脱敏离线测试摘要。",

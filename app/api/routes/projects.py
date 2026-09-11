@@ -5,14 +5,16 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import datetime, timezone
 import math
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 from app.api.dependencies import get_database_session
+from app.core.ids import generate_file_id
 from app.api.auth_dependencies import require_current_user
 from app.persistence.models import User, Project
 from app.persistence.repositories import (
@@ -26,9 +28,9 @@ from app.persistence.repositories import (
     UnsupportedMemoryUpdateError,
     InvalidContextSelectionError,
 )
-from app.schemas.common import ErrorItem, ProjectId
+from app.schemas.common import ErrorItem, FileId, FileRef, ProjectId
 from app.schemas.entry import Ag00UserInput
-from app.schemas.enums import ErrorCode, TaskType
+from app.schemas.enums import ErrorCode, PrivacyLevel, TaskType
 from app.schemas.project import ProjectProfileUpdate
 from app.schemas.router import RouterDecisionStatus, RouterRouteTarget, RoutingInput
 from app.services.ag01_execution import execute_ag01_request
@@ -42,6 +44,15 @@ from app.services.demo_agents import (
     get_demo_agent_spec,
 )
 from app.services.request_preparation import prepare_ag01_request
+from app.services.project_files import (
+    MIME_BY_EXTENSION,
+    ProjectFileValidationError,
+    map_result_rows,
+    parse_upload,
+    remove_upload,
+    store_upload,
+    validate_upload,
+)
 
 
 class ResolveProjectRequest(BaseModel):
@@ -85,6 +96,32 @@ class ProjectRenameRequest(BaseModel):
         if not value:
             raise ValueError("must not be blank")
         return value
+
+
+class ResultFileMappingRequest(BaseModel):
+    """Explicitly map an uploaded table into AG03 result rows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    experiment_id_column: str = Field(min_length=1, max_length=256)
+    metric_name_column: str = Field(min_length=1, max_length=256)
+    value_column: str = Field(min_length=1, max_length=256)
+    case_id_column: str | None = Field(default=None, max_length=256)
+    method_id_column: str | None = Field(default=None, max_length=256)
+    demo_only_column: str | None = Field(default=None, max_length=256)
+    sheet_name: str | None = Field(default=None, max_length=256)
+
+    @field_validator(
+        "experiment_id_column", "metric_name_column", "value_column", "case_id_column", "method_id_column", "demo_only_column", "sheet_name"
+    )
+    @classmethod
+    def normalize_mapping_value(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("must not be blank")
+        return normalized
 
 
 class ResearchInsightRequest(BaseModel):
@@ -168,8 +205,10 @@ class StandaloneAg03ResultRow(BaseModel):
     metric_name: str = Field(min_length=1, max_length=160)
     value: float
     case_id: str | None = Field(default=None, max_length=160)
+    method_id: str | None = Field(default=None, max_length=160)
+    demo_only: bool = False
 
-    @field_validator("experiment_id", "metric_name", "case_id")
+    @field_validator("experiment_id", "metric_name", "case_id", "method_id")
     @classmethod
     def normalize_text(cls, value: str | None) -> str | None:
         if value is None:
@@ -195,6 +234,8 @@ class StandaloneAg03Request(BaseModel):
     session_id: str
     user_query: str = Field(min_length=1, max_length=20000)
     structured_results: list[StandaloneAg03ResultRow] = Field(min_length=1, max_length=1000)
+    result_file_ids: list[FileId] = Field(default_factory=list, max_length=20)
+    analysis_mode: Literal["descriptive", "hypothesis_validation"] | None = None
     hypothesis: str | None = Field(default=None, max_length=4000)
     experiment_description: str | None = Field(default=None, max_length=8000)
     save_to_project: bool = False
@@ -223,6 +264,10 @@ class StandaloneAg03Request(BaseModel):
             raise ValueError("target_project_id is required when save_to_project is true")
         if not self.save_to_project and self.target_project_id is not None:
             raise ValueError("target_project_id requires save_to_project=true")
+        if self.result_file_ids and not self.save_to_project:
+            raise ValueError("result_file_ids require save_to_project=true")
+        if self.analysis_mode == "hypothesis_validation" and not self.hypothesis:
+            raise ValueError("hypothesis is required for hypothesis_validation")
         return self
 
 class WorkspaceTaskCreateRequest(BaseModel):
@@ -373,6 +418,87 @@ def create_projects_router() -> APIRouter:
         session.commit()
         return {"project_context": context.model_dump(mode="json")}
 
+    @router.get("/{project_id}/files", response_model=None)
+    def list_project_files(project_id: ProjectId, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        project = session.get(Project, project_id)
+        user: User | None = getattr(request.state, "current_user", None)
+        if project is None or (request.app.state.auth_required and (user is None or project.owner_user_id != user.id)):
+            return _error_response([_project_not_found_error()], status_code=404)
+        records = ProjectMemoryRepository(session).list_project_files(project_id)
+        return {"files": [_project_file_payload(item) for item in records or []]}
+
+    @router.post("/{project_id}/files", response_model=None)
+    async def upload_project_file(
+        project_id: ProjectId,
+        request: Request,
+        file: UploadFile = File(...),
+        purpose: str = Form(default="project_material"),
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        project = session.get(Project, project_id)
+        user: User | None = getattr(request.state, "current_user", None)
+        if project is None or (request.app.state.auth_required and (user is None or project.owner_user_id != user.id)):
+            return _error_response([_project_not_found_error()], status_code=404)
+        content = await file.read(request.app.state.settings.max_upload_bytes + 1)
+        try:
+            original_name, suffix = validate_upload(file.filename or "", content, request.app.state.settings.max_upload_bytes)
+            normalized_purpose = purpose.strip()[:128] or "project_material"
+            file_id = generate_file_id()
+            storage_name, digest = store_upload(
+                request.app.state.settings.file_storage_root,
+                project_id,
+                file_id,
+                suffix,
+                content,
+            )
+            parse_status, parsed_json, parse_error = parse_upload(suffix, content)
+            record = ProjectMemoryRepository(session).create_project_file(
+                file_id=file_id,
+                project_id=project_id,
+                original_name=original_name,
+                storage_name=storage_name,
+                mime_type=MIME_BY_EXTENSION[suffix],
+                byte_size=len(content),
+                sha256=digest,
+                purpose=normalized_purpose,
+                parse_status=parse_status,
+                parse_error=parse_error,
+                parsed_json=parsed_json,
+            )
+            session.commit()
+            return {"file": _project_file_payload(record)}
+        except ProjectFileValidationError as exc:
+            session.rollback()
+            return JSONResponse(status_code=422, content={"error": "invalid_file", "message": str(exc)})
+        except Exception:
+            session.rollback()
+            if 'storage_name' in locals():
+                remove_upload(request.app.state.settings.file_storage_root, project_id, storage_name)
+            return JSONResponse(status_code=500, content={"error": "file_upload_failed"})
+
+    @router.post("/{project_id}/files/{file_id}/result-mapping", response_model=None)
+    def map_project_file_results(
+        project_id: ProjectId,
+        file_id: str,
+        body: ResultFileMappingRequest,
+        request: Request,
+        session: Session = Depends(get_database_session),
+    ) -> JSONResponse | dict:
+        project = session.get(Project, project_id)
+        user: User | None = getattr(request.state, "current_user", None)
+        if project is None or (request.app.state.auth_required and (user is None or project.owner_user_id != user.id)):
+            return _error_response([_project_not_found_error()], status_code=404)
+        record = ProjectMemoryRepository(session).get_project_file(project_id, file_id)
+        if record is None:
+            return JSONResponse(status_code=404, content={"error": "file_not_found"})
+        if record.parse_status != "parsed":
+            return JSONResponse(status_code=422, content={"error": "file_not_parseable"})
+        try:
+            rows = map_result_rows(record.parsed_json, body.model_dump(exclude_none=True), body.sheet_name)
+        except ProjectFileValidationError as exc:
+            return JSONResponse(status_code=422, content={"error": "invalid_result_mapping", "message": str(exc)})
+        return {"file_id": record.file_id, "structured_results": rows, "row_count": len(rows)}
+
     @router.post("/standalone-agent-runs/ag03", response_model=None)
     def run_standalone_ag03(
         body: StandaloneAg03Request,
@@ -408,16 +534,32 @@ def create_projects_router() -> APIRouter:
             if project_context is None:
                 return _error_response([_project_not_found_error()], status_code=404)
 
+        result_files = []
+        if body.result_file_ids:
+            assert project_context is not None
+            unique_file_ids = list(dict.fromkeys(body.result_file_ids))
+            for file_id in unique_file_ids:
+                record = repository.get_project_file(project_context.project_id, file_id)
+                if record is None:
+                    return JSONResponse(status_code=422, content={"error": "invalid_result_file_ref"})
+                if record.parse_status != "parsed" or record.mime_type not in {"text/csv", MIME_BY_EXTENSION[".xlsx"]}:
+                    return JSONResponse(status_code=422, content={"error": "result_file_not_parseable_table"})
+                result_files.append(record)
+        result_file_refs, result_file_context = _ag03_uploaded_result_inputs(result_files)
+
         try:
             agent_request = build_standalone_ag03_request(
                 session_id=body.session_id,
                 user_query=body.user_query,
+                analysis_mode=body.analysis_mode,
                 hypothesis=body.hypothesis,
                 experiment_description=body.experiment_description,
                 structured_results=[row.model_dump(mode="json") for row in body.structured_results],
                 project_id=project_context.project_id if project_context is not None else None,
                 base_project_version=project_context.project_version if project_context is not None else 1,
                 requested_language=body.requested_language,
+                input_files=result_file_refs,
+                result_file_context=result_file_context,
             )
         except ValueError:
             return _error_response(
@@ -709,6 +851,9 @@ def create_projects_router() -> APIRouter:
         if project_context is None or context_snapshot is None:
             return _error_response([_project_not_found_error()], status_code=404)
 
+        project_files = repository.list_project_files(project_id) or []
+        uploaded_file_refs, uploaded_file_context = _ag01_uploaded_pdf_inputs(project_files)
+
         router_decision = request.app.state.router.decide(
             RoutingInput(
                 task_type=TaskType.RESEARCH_INSIGHT,
@@ -730,12 +875,13 @@ def create_projects_router() -> APIRouter:
                 user_query=body.user_query,
                 project_id=project_context.project_id,
                 session_id=body.session_id,
-                input_files=[],
+                input_files=uploaded_file_refs,
                 requested_language=body.requested_language,
             ),
             project_context,
             context_snapshot,
             router_decision,
+            uploaded_file_context=uploaded_file_context,
         )
         if preparation.agent_request is None:
             preparation_errors = preparation.errors or (
@@ -1491,13 +1637,17 @@ def _display_evidence(response) -> list[dict]:
         return []
     return [
         {
+            "evidence_id": evidence.evidence_id,
+            "source_id": evidence.source_id,
             "title": evidence.title,
             "authors": evidence.authors,
             "year": evidence.year,
             "venue_or_publisher": evidence.venue_or_publisher,
             "doi": evidence.doi,
             "url": evidence.url,
+            "file_id": evidence.file_id,
             "section": evidence.section,
+            "page": evidence.page,
             "evidence_summary": evidence.evidence_summary,
             "evidence_level": evidence.evidence_level.value,
             "verification_status": evidence.verification_status,
@@ -1578,6 +1728,130 @@ def _pending_update_display_summary(memory_update) -> str | None:
 def _display_text(value: str, limit: int) -> str:
     normalized = " ".join(value.split())
     return normalized if len(normalized) <= limit else normalized[: limit - 1].rstrip() + "…"
+
+
+def _project_file_payload(record) -> dict:
+    """Expose parser metadata and previews, never the server storage path."""
+    return {
+        "file_id": record.file_id,
+        "file_name": record.original_name,
+        "mime_type": record.mime_type,
+        "byte_size": record.byte_size,
+        "sha256": record.sha256,
+        "purpose": record.purpose,
+        "parse_status": record.parse_status,
+        "parse_error": record.parse_error,
+        "parsed": record.parsed_json,
+        "uploaded_at": record.uploaded_at.isoformat(),
+    }
+
+
+def _ag01_uploaded_pdf_inputs(records) -> tuple[list[FileRef], list[dict]]:
+    """Convert project-owned, parsed PDFs into AG01's safe upload contract.
+
+    The workflow receives a durable ``project-file:FILE-*`` reference plus a
+    bounded server-side parse projection.  It never receives bytes, browser file
+    paths, storage names, or unparsed table data.
+    """
+    file_refs: list[FileRef] = []
+    file_context: list[dict] = []
+    for record in records:
+        if record.mime_type != "application/pdf" or record.parse_status != "parsed":
+            continue
+        parsed = record.parsed_json if isinstance(record.parsed_json, dict) else {}
+        if parsed.get("kind") != "pdf":
+            continue
+        excerpts = parsed.get("excerpts")
+        bounded_excerpts = []
+        if isinstance(excerpts, list):
+            for excerpt in excerpts[:3]:
+                if not isinstance(excerpt, dict):
+                    continue
+                page = excerpt.get("page")
+                text = excerpt.get("text")
+                if not isinstance(page, int) or not isinstance(text, str) or not text.strip():
+                    continue
+                bounded_excerpts.append({"page": page, "text": text[:12000]})
+        safe_parsed = {
+            "kind": "pdf",
+            "page_count": parsed.get("page_count"),
+            "excerpts": bounded_excerpts,
+            "truncated": bool(parsed.get("truncated")) or len(bounded_excerpts) < len(excerpts or []),
+        }
+        file_refs.append(
+            FileRef(
+                file_id=record.file_id,
+                file_name=record.original_name,
+                mime_type=record.mime_type,
+                file_url=f"project-file:{record.file_id}",
+                source_type="project_upload",
+                privacy_level=PrivacyLevel.INTERNAL,
+                purpose=record.purpose,
+                uploaded_at=record.uploaded_at,
+                metadata={
+                    "parse_status": record.parse_status,
+                    "sha256": record.sha256,
+                    "byte_size": record.byte_size,
+                },
+            )
+        )
+        file_context.append(
+            {
+                "file_id": record.file_id,
+                "parse_status": record.parse_status,
+                "parsed": safe_parsed,
+            }
+        )
+    return file_refs, file_context
+
+
+def _ag03_uploaded_result_inputs(records) -> tuple[list[FileRef], list[dict]]:
+    """Project parsed result tables into AG03's file provenance contract."""
+    file_refs: list[FileRef] = []
+    file_context: list[dict] = []
+    for record in records:
+        parsed = record.parsed_json if isinstance(record.parsed_json, dict) else {}
+        tables = parsed.get("tables")
+        if not isinstance(tables, list):
+            continue
+        safe_tables: list[dict] = []
+        for table in tables[:20]:
+            if not isinstance(table, dict):
+                continue
+            safe_tables.append(
+                {
+                    "sheet_name": table.get("sheet_name"),
+                    "columns": table.get("columns", [])[:40],
+                    "row_count": table.get("row_count"),
+                    "rows": table.get("rows", [])[:50],
+                    "truncated": bool(table.get("truncated")),
+                }
+            )
+        file_refs.append(
+            FileRef(
+                file_id=record.file_id,
+                file_name=record.original_name,
+                mime_type=record.mime_type,
+                file_url=f"project-file:{record.file_id}",
+                source_type="project_upload",
+                privacy_level=PrivacyLevel.INTERNAL,
+                purpose=record.purpose,
+                uploaded_at=record.uploaded_at,
+                metadata={
+                    "parse_status": record.parse_status,
+                    "sha256": record.sha256,
+                    "byte_size": record.byte_size,
+                },
+            )
+        )
+        file_context.append(
+            {
+                "file_id": record.file_id,
+                "parse_status": record.parse_status,
+                "parsed": {"kind": "table", "tables": safe_tables},
+            }
+        )
+    return file_refs, file_context
 
 
 def _version_record_summary(version_record) -> dict | None:

@@ -67,6 +67,7 @@ def test_new_project_is_empty_bound_to_session_and_returns_context_and_snapshot(
                 "innovation_ids": [],
                 "hypothesis_ids": [],
                 "experiment_plan_ids": [],
+                "metric_ids": [],
                 "result_ids": [],
             }
             assert snapshot.relevant_objects == {}

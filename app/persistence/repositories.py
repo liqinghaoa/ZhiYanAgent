@@ -18,6 +18,8 @@ from app.core.ids import (
     generate_run_id,
     generate_task_id,
     generate_version_record_id,
+    generate_request_id,
+    generate_trace_id,
 )
 from app.persistence.models import (
     AgentRun,
@@ -27,6 +29,7 @@ from app.persistence.models import (
     ChatMessage,
     PendingUpdate,
     Project,
+    ProjectFile,
     ProjectObject,
     SessionState,
     utc_now,
@@ -35,6 +38,7 @@ from app.schemas.agent import AgentRequest, AgentResponse
 from app.schemas.common import ErrorItem, MemoryUpdate
 from app.schemas.enums import ProjectStage
 from app.schemas.project import (
+    AgentExecutionContext,
     EvidenceGraph,
     ProjectContextSnapshot,
     ProjectProfileUpdate,
@@ -103,6 +107,32 @@ def _bounded_display_dict(value: dict[str, Any], text_limit: int, depth: int = 0
         elif isinstance(field, dict):
             projected[key] = _bounded_display_dict(field, text_limit, depth + 1)
     return projected
+
+
+def _bounded_task_state(value: Any, agent_key: str) -> dict[str, Any]:
+    """Keep only the local readiness fields needed by a future user message."""
+    if not isinstance(value, dict):
+        value = {}
+    fields = value.get("fields")
+    allowed_fields = {
+        "research_topic", "research_scope", "source_scope", "research_question", "dataset_conditions",
+        "baselines", "metrics", "resource_constraints", "analysis_mode", "experiment_plan", "hypothesis",
+        "structured_results", "target_material_type", "selected_collections", "attachment_names",
+    }
+    clean_fields = {
+        key: _bounded_display_dict({key: field}, 8000).get(key)
+        for key, field in (fields.items() if isinstance(fields, dict) else [])
+        if isinstance(key, str) and key in allowed_fields
+    }
+    pending = value.get("pending_fields")
+    return {
+        "schema_version": 1,
+        "agent_key": agent_key,
+        "status": str(value.get("status") or "draft")[:32],
+        "fields": clean_fields,
+        "pending_fields": [str(item)[:128] for item in pending[:20]] if isinstance(pending, list) else [],
+        "last_user_message": str(value.get("last_user_message") or "")[:4000],
+    }
 
 
 class ProjectNotFoundError(LookupError):
@@ -200,6 +230,22 @@ class FormalProjectObject:
 
 
 @dataclass(frozen=True)
+class ProjectFileRecord:
+    file_id: str
+    project_id: str
+    original_name: str
+    storage_name: str
+    mime_type: str
+    byte_size: int
+    sha256: str
+    purpose: str
+    parse_status: str
+    parse_error: str | None
+    parsed_json: dict[str, Any]
+    uploaded_at: datetime
+
+
+@dataclass(frozen=True)
 class WorkspaceTask:
     """Safe task projection for the browser workspace."""
 
@@ -227,6 +273,8 @@ class ChatRecord:
     title: str
     status: str
     legacy_task_id: str | None
+    task_state: dict[str, Any]
+    task_state_version: int
     created_at: datetime
     updated_at: datetime
 
@@ -258,6 +306,9 @@ class AgentRunRecord:
     execution_mode: str
     user_query: str
     context_refs: list[str]
+    request_snapshot: dict[str, Any] | None
+    retry_of_run_id: str | None
+    attempt_no: int
     request_id: str | None
     trace_id: str | None
     status: str
@@ -516,8 +567,28 @@ class ProjectMemoryRepository:
             agent_key=agent_key,
             title=normalized_title,
             status="active",
+            task_state_json={"schema_version": 1, "agent_key": agent_key, "status": "draft", "fields": {}, "pending_fields": []},
+            task_state_version=1,
         )
         self._session.add(record)
+        self._session.flush()
+        return self._to_chat(record)
+
+    def update_chat_task_state(
+        self,
+        chat_id: str,
+        owner_user_id: int,
+        task_state: dict[str, Any],
+    ) -> ChatRecord | None:
+        """Persist the bounded local readiness state for one owned specialist Chat."""
+        record = self._owned_chat(chat_id, owner_user_id)
+        if record is None:
+            return None
+        if not isinstance(task_state, dict):
+            raise ValueError("task_state must be an object.")
+        record.task_state_json = _bounded_task_state(task_state, record.agent_key)
+        record.task_state_version = max(int(record.task_state_version or 1), 1)
+        record.updated_at = utc_now()
         self._session.flush()
         return self._to_chat(record)
 
@@ -645,8 +716,51 @@ class ProjectMemoryRepository:
             execution_mode=execution_mode,
             user_query=user_query.strip()[:20000],
             context_refs_json=list(dict.fromkeys(context_refs)),
-            status="running",
-            started_at=utc_now(),
+            status="queued",
+        )
+        self._session.add(record)
+        self._session.flush()
+        return self._to_agent_run(record)
+
+    def store_agent_run_request(self, run_id: str, owner_user_id: int, request_snapshot: dict[str, Any]) -> AgentRunRecord | None:
+        record = self._owned_agent_run(run_id, owner_user_id)
+        if record is None:
+            return None
+        record.request_snapshot_json = deepcopy(request_snapshot)
+        record.request_id = str(request_snapshot.get("request_id") or "") or None
+        record.trace_id = str(request_snapshot.get("trace_id") or "") or None
+        self._session.flush()
+        return self._to_agent_run(record)
+
+    def start_agent_run(self, run_id: str, owner_user_id: int) -> AgentRunRecord | None:
+        record = self._owned_agent_run(run_id, owner_user_id)
+        if record is None or record.status != "queued":
+            return self._to_agent_run(record) if record is not None else None
+        record.status = "running"
+        record.started_at = utc_now()
+        record.updated_at = record.started_at
+        self._session.flush()
+        return self._to_agent_run(record)
+
+    def retry_agent_run(self, run_id: str, owner_user_id: int) -> AgentRunRecord | None:
+        source = self._owned_agent_run(run_id, owner_user_id)
+        if source is None:
+            return None
+        if source.status not in {"failed", "cancelled"} or not isinstance(source.request_snapshot_json, dict):
+            raise ValueError("run_is_not_retryable")
+        request_snapshot = deepcopy(source.request_snapshot_json)
+        # A retry is a new external execution and therefore needs fresh
+        # correlation IDs. Reusing the original trace ID would collide with
+        # the unique AgentTrace primary key after the provider returns.
+        request_snapshot["request_id"] = generate_request_id()
+        request_snapshot["trace_id"] = generate_trace_id()
+        record = AgentRun(
+            run_id=generate_run_id(), chat_id=source.chat_id, project_id=source.project_id,
+            agent_key=source.agent_key, execution_target=source.execution_target,
+            execution_mode=source.execution_mode, user_query=source.user_query,
+            context_refs_json=list(source.context_refs_json or []),
+            request_snapshot_json=request_snapshot,
+            retry_of_run_id=source.run_id, attempt_no=source.attempt_no + 1, status="queued",
         )
         self._session.add(record)
         self._session.flush()
@@ -690,14 +804,41 @@ class ProjectMemoryRepository:
         self._session.flush()
         return self._to_agent_run(record)
 
+    def cancel_agent_run(self, run_id: str, owner_user_id: int) -> AgentRunRecord | None:
+        record = self._owned_agent_run(run_id, owner_user_id)
+        if record is None:
+            return None
+        if record.status not in {"queued", "running"}:
+            return self._to_agent_run(record)
+        record.status = "cancelled"
+        record.failure_category = "cancelled_by_user"
+        record.completed_at = utc_now()
+        record.updated_at = record.completed_at
+        self._session.flush()
+        return self._to_agent_run(record)
+
     def get_agent_run(self, run_id: str, owner_user_id: int) -> AgentRunRecord | None:
+        record = self._owned_agent_run(run_id, owner_user_id)
+        return self._to_agent_run(record) if record is not None else None
+
+    def _owned_agent_run(self, run_id: str, owner_user_id: int) -> AgentRun | None:
         statement = (
             select(AgentRun)
             .join(Chat, Chat.chat_id == AgentRun.chat_id)
             .where(AgentRun.run_id == run_id, Chat.owner_user_id == owner_user_id)
         )
-        record = self._session.scalar(statement)
-        return self._to_agent_run(record) if record is not None else None
+        return self._session.scalar(statement)
+
+    def list_agent_runs(self, chat_id: str, owner_user_id: int, *, limit: int = 20) -> list[AgentRunRecord] | None:
+        if self._owned_chat(chat_id, owner_user_id) is None:
+            return None
+        statement = (
+            select(AgentRun)
+            .where(AgentRun.chat_id == chat_id)
+            .order_by(AgentRun.created_at.desc())
+            .limit(max(1, min(limit, 100)))
+        )
+        return [self._to_agent_run(record) for record in self._session.scalars(statement)]
 
     def _owned_chat(self, chat_id: str, owner_user_id: int) -> Chat | None:
         return self._session.scalar(
@@ -761,6 +902,12 @@ class ProjectMemoryRepository:
             12,
             3000,
             {"error_code", "message", "field", "recoverable", "suggested_action"},
+        )
+        safe["questions"] = _bounded_display_list(
+            result.get("questions"),
+            12,
+            3000,
+            {"field", "label", "placeholder"},
         )
         return safe
 
@@ -856,6 +1003,87 @@ class ProjectMemoryRepository:
             pending_confirmations=[],
         )
 
+    def get_agent_execution_context(
+        self, project_id: str, context_refs: Sequence[str] | None = None
+    ) -> AgentExecutionContext | None:
+        """Load authorized current object bodies for a single Agent invocation.
+
+        Unlike ``get_context_snapshot``, this projection is never intended for
+        browser rendering.  It includes only objects selected for this request,
+        after the same project, confirmation, and status checks used by the
+        snapshot path.
+        """
+        project = self._session.get(Project, project_id)
+        if project is None:
+            return None
+        object_refs = [
+            ref for ref in dict.fromkeys(context_refs or []) if not ref.startswith("project-")
+        ]
+        objects = self.get_objects_by_refs(project_id, object_refs) if object_refs else []
+        relevant_objects: dict[str, list[dict[str, Any]]] = {}
+        evidence_ids: list[str] = []
+        for item in objects:
+            body = self._execution_object_body(item)
+            relevant_objects.setdefault(item.object_collection, []).append(body)
+            if item.object_collection == "evidence":
+                evidence_ids.append(item.object_id)
+            for evidence_id in self._object_evidence_ids(body):
+                if evidence_id not in evidence_ids:
+                    evidence_ids.append(evidence_id)
+        return AgentExecutionContext(
+            project_id=project.project_id,
+            project_version=project.project_version,
+            selected_object_refs=self._selected_refs_from_objects(objects),
+            relevant_objects=relevant_objects,
+            source_object_ids=[item.object_id for item in objects],
+            evidence_ids=evidence_ids,
+        )
+
+    def create_project_file(
+        self,
+        *,
+        file_id: str,
+        project_id: str,
+        original_name: str,
+        storage_name: str,
+        mime_type: str,
+        byte_size: int,
+        sha256: str,
+        purpose: str,
+        parse_status: str,
+        parse_error: str | None,
+        parsed_json: dict[str, Any],
+    ) -> ProjectFileRecord:
+        self._require_project(project_id)
+        record = ProjectFile(
+            file_id=file_id,
+            project_id=project_id,
+            original_name=original_name,
+            storage_name=storage_name,
+            mime_type=mime_type,
+            byte_size=byte_size,
+            sha256=sha256,
+            purpose=purpose,
+            parse_status=parse_status,
+            parse_error=parse_error,
+            parsed_json=deepcopy(parsed_json),
+        )
+        self._session.add(record)
+        self._session.flush()
+        return self._to_project_file_record(record)
+
+    def list_project_files(self, project_id: str) -> list[ProjectFileRecord] | None:
+        if self._session.get(Project, project_id) is None:
+            return None
+        statement = select(ProjectFile).where(ProjectFile.project_id == project_id).order_by(ProjectFile.uploaded_at.desc())
+        return [self._to_project_file_record(item) for item in self._session.scalars(statement)]
+
+    def get_project_file(self, project_id: str, file_id: str) -> ProjectFileRecord | None:
+        record = self._session.get(ProjectFile, file_id)
+        if record is None or record.project_id != project_id:
+            return None
+        return self._to_project_file_record(record)
+
     def get_objects_by_refs(self, project_id: str, object_refs: Sequence[str]) -> list[FormalProjectObject]:
         """Return only confirmed objects explicitly selected by the current user."""
         refs = list(dict.fromkeys(object_refs))
@@ -878,10 +1106,30 @@ class ProjectMemoryRepository:
         return [self._to_formal_project_object(by_id[ref]) for ref in refs]
 
     @staticmethod
+    def _execution_object_body(item: FormalProjectObject) -> dict[str, Any]:
+        body = deepcopy(item.object_json)
+        body.update({
+            "object_id": item.object_id,
+            "object_type": item.object_type,
+            "object_status": item.object_status,
+            "confirmation_status": item.confirmation_status,
+            "object_version": item.object_version,
+            "source_agent": item.source_agent,
+        })
+        return body
+
+    @staticmethod
+    def _object_evidence_ids(body: dict[str, Any]) -> list[str]:
+        raw_values = body.get("evidence_ids", [])
+        values = raw_values if isinstance(raw_values, list) else [body.get("evidence_id")]
+        return [str(value) for value in values if isinstance(value, str) and value]
+
+    @staticmethod
     def _selected_refs_from_objects(objects: Sequence[FormalProjectObject]) -> SelectedObjectRefs:
         mapping = {
             "research_questions": "research_question_ids", "candidate_innovations": "innovation_ids",
-            "hypotheses": "hypothesis_ids", "experiment_plans": "experiment_plan_ids", "results": "result_ids",
+            "hypotheses": "hypothesis_ids", "experiment_plans": "experiment_plan_ids",
+            "evaluation_metrics": "metric_ids", "results": "result_ids",
         }
         values: dict[str, list[str]] = {field: [] for field in mapping.values()}
         for item in objects:
@@ -1531,6 +1779,23 @@ class ProjectMemoryRepository:
         )
 
     @staticmethod
+    def _to_project_file_record(record: ProjectFile) -> ProjectFileRecord:
+        return ProjectFileRecord(
+            file_id=record.file_id,
+            project_id=record.project_id,
+            original_name=record.original_name,
+            storage_name=record.storage_name,
+            mime_type=record.mime_type,
+            byte_size=record.byte_size,
+            sha256=record.sha256,
+            purpose=record.purpose,
+            parse_status=record.parse_status,
+            parse_error=record.parse_error,
+            parsed_json=deepcopy(record.parsed_json),
+            uploaded_at=record.uploaded_at,
+        )
+
+    @staticmethod
     def _to_workspace_task(record: AgentTask) -> WorkspaceTask:
         return WorkspaceTask(
             task_id=record.task_id,
@@ -1556,6 +1821,8 @@ class ProjectMemoryRepository:
             title=record.title,
             status=record.status,
             legacy_task_id=record.legacy_task_id,
+            task_state=_bounded_task_state(record.task_state_json, record.agent_key),
+            task_state_version=max(int(record.task_state_version or 1), 1),
             created_at=record.created_at,
             updated_at=record.updated_at,
         )
@@ -1585,6 +1852,9 @@ class ProjectMemoryRepository:
             execution_mode=record.execution_mode,
             user_query=record.user_query,
             context_refs=list(record.context_refs_json or []),
+            request_snapshot=deepcopy(record.request_snapshot_json),
+            retry_of_run_id=record.retry_of_run_id,
+            attempt_no=record.attempt_no,
             request_id=record.request_id,
             trace_id=record.trace_id,
             status=record.status,

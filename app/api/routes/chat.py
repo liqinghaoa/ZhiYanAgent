@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -18,7 +19,46 @@ from app.persistence.repositories import InvalidContextSelectionError, ProjectMe
 from app.services.context_assembler import ContextAssembler
 from app.services.demo_agents import build_direct_agent_request, get_demo_agent_spec
 from app.services.ag01_execution import execute_ag01_request
+from app.services.specialist_tasks import prepare_specialist_task
 from app.services.spark_chat import SparkChatClient, SparkChatConfig, SparkChatError
+from app.services.background_runs import execute_specialist_run
+from app.schemas.agent import AgentRequest
+
+
+logger = logging.getLogger(__name__)
+
+
+def _resolve_project_file_attachments(
+    repository: ProjectMemoryRepository,
+    project_id: str,
+    attachments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Replace browser-supplied file metadata with project-owned records."""
+    resolved: list[dict[str, Any]] = []
+    for item in attachments:
+        if not isinstance(item, dict):
+            raise ValueError("attachment must be an object")
+        file_id = str(item.get("file_id") or "").strip()
+        if not file_id:
+            # Compatibility for API consumers that still submit textual context.
+            if item.get("content"):
+                resolved.append({"name": str(item.get("name") or "未命名附件"), "content": str(item["content"])})
+                continue
+            raise ValueError("attachment requires file_id or content")
+        record = repository.get_project_file(project_id, file_id)
+        if record is None:
+            raise ValueError("project file is unavailable")
+        resolved.append(
+            {
+                "file_id": record.file_id,
+                "name": record.original_name,
+                "mime_type": record.mime_type,
+                "purpose": record.purpose,
+                "parse_status": record.parse_status,
+                "parsed": record.parsed_json,
+            }
+        )
+    return resolved
 
 
 class ChatRequest(BaseModel):
@@ -29,7 +69,7 @@ class ChatRequest(BaseModel):
     task_id: str | None = Field(default=None, min_length=1, max_length=128)
     chat_id: str | None = Field(default=None, min_length=1, max_length=128)
     context_refs: list[str] = Field(default_factory=list, max_length=100)
-    attachments: list[dict[str, str]] = Field(default_factory=list, max_length=10)
+    attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
 
     @field_validator("message")
     @classmethod
@@ -67,7 +107,7 @@ class ChatRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str = Field(min_length=1, max_length=20000)
     context_refs: list[str] = Field(default_factory=list, max_length=100)
-    attachments: list[dict[str, str]] = Field(default_factory=list, max_length=10)
+    attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
     execution_target: str | None = Field(default=None, pattern=r"^(specialist|spark)$")
 
     @field_validator("message")
@@ -151,6 +191,68 @@ def create_chat_router() -> APIRouter:
             return JSONResponse(status_code=404, content={"error": "chat_not_found"})
         return {"chat_id": chat_id, "messages": [_message_payload(item) for item in messages]}
 
+    @router.get("/chats/{chat_id}/runs/{run_id}", response_model=None)
+    def get_chat_run(chat_id: str, run_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user = getattr(request.state, "current_user", None)
+        user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        if user_id is None or ProjectMemoryRepository(session).get_chat(chat_id, user_id) is None:
+            return JSONResponse(status_code=404, content={"error": "chat_not_found"})
+        run = ProjectMemoryRepository(session).get_agent_run(run_id, user_id)
+        if run is None or run.chat_id != chat_id:
+            return JSONResponse(status_code=404, content={"error": "agent_run_not_found"})
+        return {"run": _agent_run_payload(run)}
+
+    @router.get("/chats/{chat_id}/runs", response_model=None)
+    def list_chat_runs(chat_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user = getattr(request.state, "current_user", None)
+        user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        runs = [] if user_id is None else ProjectMemoryRepository(session).list_agent_runs(chat_id, user_id)
+        if runs is None:
+            return JSONResponse(status_code=404, content={"error": "chat_not_found"})
+        return {"runs": [_agent_run_payload(run) for run in runs]}
+
+    @router.post("/chats/{chat_id}/runs/{run_id}/cancel", response_model=None)
+    def cancel_chat_run(chat_id: str, run_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user = getattr(request.state, "current_user", None)
+        user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        if user_id is None or ProjectMemoryRepository(session).get_chat(chat_id, user_id) is None:
+            return JSONResponse(status_code=404, content={"error": "chat_not_found"})
+        run = ProjectMemoryRepository(session).cancel_agent_run(run_id, user_id)
+        if run is None or run.chat_id != chat_id:
+            return JSONResponse(status_code=404, content={"error": "agent_run_not_found"})
+        session.commit()
+        return {"run": _agent_run_payload(run)}
+
+    @router.post("/chats/{chat_id}/runs/{run_id}/retry", response_model=None)
+    def retry_chat_run(chat_id: str, run_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        user = getattr(request.state, "current_user", None)
+        user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        repository = ProjectMemoryRepository(session)
+        if user_id is None or repository.get_chat(chat_id, user_id) is None:
+            return JSONResponse(status_code=404, content={"error": "chat_not_found"})
+        try:
+            retry = repository.retry_agent_run(run_id, user_id)
+        except ValueError:
+            return JSONResponse(status_code=422, content={"error": "run_not_retryable"})
+        if retry is None or retry.chat_id != chat_id or retry.request_snapshot is None:
+            return JSONResponse(status_code=404, content={"error": "agent_run_not_found"})
+        try:
+            agent_request = AgentRequest.model_validate(retry.request_snapshot)
+        except Exception:
+            session.rollback()
+            return JSONResponse(status_code=422, content={"error": "run_request_unavailable"})
+        session.commit()
+        request.app.state.background_run_executor.submit(
+            execute_specialist_run,
+            session_factory=request.app.state.session_factory,
+            client_lease_factory=request.app.state.demo_agent_client_lease_factory,
+            run_id=retry.run_id, chat_id=chat_id, owner_user_id=user_id,
+            agent_key=retry.agent_key, agent_request=agent_request,
+            project_backed=bool(retry.project_id),
+            timeout_seconds=_agent_execution_timeout(request.app.state.settings, retry.agent_key),
+        )
+        return {"run": _agent_run_payload(retry)}
+
     @router.post("/chats/{chat_id}/run", response_model=None)
     def run_chat(chat_id: str, body: ChatRunRequest, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
         user = getattr(request.state, "current_user", None)
@@ -163,21 +265,37 @@ def create_chat_router() -> APIRouter:
             return JSONResponse(status_code=404, content={"error": "chat_not_found"})
         repository.append_chat_message(chat_id, user_id, role="user", content=body.message, source_type="user")
         selected_context: dict[str, Any] = {}
+        attachments = body.attachments
         if chat.project_id:
             try:
-                snapshot = repository.get_context_snapshot(chat.project_id, body.context_refs)
+                execution_context = repository.get_agent_execution_context(chat.project_id, body.context_refs)
+                attachments = _resolve_project_file_attachments(repository, chat.project_id, body.attachments)
             except InvalidContextSelectionError:
                 session.rollback()
                 return JSONResponse(status_code=422, content={"error": "invalid_context_selection"})
-            if snapshot is not None:
-                selected_context = snapshot.model_dump(mode="json")
+            except ValueError:
+                session.rollback()
+                return JSONResponse(status_code=422, content={"error": "invalid_file_attachment"})
+            if execution_context is not None:
+                selected_context = execution_context.model_dump(mode="json")
+        resolved_body = body.model_copy(update={"attachments": attachments})
         target = body.execution_target or _classify_execution_target(body.message, chat.agent_key)
         run = repository.create_agent_run(chat_id, user_id, execution_target=target, execution_mode="project_context" if chat.project_id else "direct", user_query=body.message, context_refs=body.context_refs)
         if run is None:
             session.rollback()
             return JSONResponse(status_code=404, content={"error": "chat_not_found"})
         if target == "spark":
-            result = _run_spark_for_chat(body, chat, request, session, repository, user_id)
+            spark_context = ContextAssembler(repository).for_chat(
+                chat.chat_id,
+                user_id,
+                current_question=body.message,
+                context_refs=body.context_refs,
+                project_id=chat.project_id,
+            )
+            # Persist the running record before the provider call.  The call below
+            # must not keep a SQLite write transaction open for its whole duration.
+            session.commit()
+            result = _run_spark_for_chat(resolved_body, chat, request, spark_context)
             spark_ok = bool(result.get("content"))
             repository.complete_agent_run(run.run_id, user_id, status="success" if spark_ok else "failed", result_summary=result.get("content"), failure_category=result.get("failure_category"), http_status=result.get("http_status"))
             if spark_ok:
@@ -188,8 +306,78 @@ def create_chat_router() -> APIRouter:
         if spec is None:
             session.rollback()
             return JSONResponse(status_code=422, content={"error": "unsupported_agent"})
+        run_persisted = False
         try:
-            agent_request = build_direct_agent_request(spec, user_query=body.message, session_id=f"chat-{chat_id}", project_context=(repository.get_project_context(chat.project_id) if chat.project_id else None), selected_context=selected_context, attachments=body.attachments)
+            project_context = repository.get_project_context(chat.project_id) if chat.project_id else None
+            preparation = prepare_specialist_task(
+                agent_key=chat.agent_key,
+                user_message=body.message,
+                previous_state=chat.task_state,
+                project_context=project_context,
+                selected_context=selected_context,
+                attachments=attachments,
+            )
+            repository.update_chat_task_state(chat_id, user_id, preparation.task_state)
+            if not preparation.is_ready:
+                payload = _specialist_input_needed_payload(spec, preparation)
+                repository.complete_agent_run(
+                    run.run_id,
+                    user_id,
+                    status="need_user_input",
+                    result_summary=payload["summary_text"],
+                )
+                repository.append_chat_message(
+                    chat_id,
+                    user_id,
+                    role="assistant",
+                    content=payload["summary_text"],
+                    source_type=chat.agent_key,
+                    display_result=payload,
+                    agent_run_id=run.run_id,
+                )
+                session.commit()
+                return {**payload, "chat_id": chat_id, "run_id": run.run_id, "execution_target": "specialist"}
+            agent_request = build_direct_agent_request(
+                spec,
+                user_query=body.message,
+                session_id=f"chat-{chat_id}",
+                project_context=project_context,
+                selected_context=selected_context,
+                attachments=attachments,
+                prepared_inputs=preparation.task_state["fields"],
+            )
+            repository.store_agent_run_request(run.run_id, user_id, agent_request.model_dump(mode="json"))
+            # The user message, readiness state and running record are durable
+            # before the slow provider boundary.  Result writes start a new,
+            # short transaction after the call returns.
+            session.commit()
+            run_persisted = True
+            if request.headers.get("X-Zhiyan-Background") == "1":
+                request.app.state.background_run_executor.submit(
+                    execute_specialist_run,
+                    session_factory=request.app.state.session_factory,
+                    client_lease_factory=request.app.state.demo_agent_client_lease_factory,
+                    run_id=run.run_id,
+                    chat_id=chat_id,
+                    owner_user_id=user_id,
+                    agent_key=chat.agent_key,
+                    agent_request=agent_request,
+                    project_backed=bool(chat.project_id),
+                    timeout_seconds=_agent_execution_timeout(request.app.state.settings, chat.agent_key),
+                )
+                return {
+                    "agent_key": spec.key,
+                    "agent_title": spec.title,
+                    "call_state": "queued",
+                    "response_status": "queued",
+                    "summary_text": "任务已进入后台执行，可继续使用页面；完成后会自动恢复对话。",
+                    "run_id": run.run_id,
+                    "chat_id": chat_id,
+                    "execution_target": "specialist",
+                    "trace_persisted": False,
+                }
+            repository.start_agent_run(run.run_id, user_id)
+            session.commit()
             client, close_client = request.app.state.demo_agent_client_lease_factory(spec)
             try:
                 if chat.project_id:
@@ -215,7 +403,29 @@ def create_chat_router() -> APIRouter:
             session.commit()
             return {**payload, "chat_id": chat_id, "run_id": run.run_id, "execution_target": "specialist"}
         except Exception:
+            logger.exception("specialist chat preparation or execution failed")
             session.rollback()
+            if run_persisted:
+                failure_text = "专业 Agent 本次执行未完成，请检查输入后重试。"
+                try:
+                    repository.complete_agent_run(
+                        run.run_id,
+                        user_id,
+                        status="failed",
+                        result_summary=failure_text,
+                        failure_category="execution_error",
+                    )
+                    repository.append_chat_message(
+                        chat_id,
+                        user_id,
+                        role="assistant",
+                        content=failure_text,
+                        source_type=chat.agent_key,
+                        agent_run_id=run.run_id,
+                    )
+                    session.commit()
+                except Exception:
+                    session.rollback()
             return JSONResponse(status_code=502, content={"error": "specialist_execution_failed"})
 
     @router.post("/complete", response_model=None)
@@ -269,9 +479,37 @@ def _chat_payload(chat: Any) -> dict[str, Any]:
         "agent_key": chat.agent_key,
         "title": chat.title,
         "status": chat.status,
+        "task_state": chat.task_state,
+        "task_state_version": chat.task_state_version,
         "created_at": chat.created_at.isoformat(),
         "updated_at": chat.updated_at.isoformat(),
     }
+
+
+def _agent_run_payload(run: Any) -> dict[str, Any]:
+    return {
+        "run_id": run.run_id,
+        "chat_id": run.chat_id,
+        "agent_key": run.agent_key,
+        "execution_target": run.execution_target,
+        "execution_mode": run.execution_mode,
+        "retry_of_run_id": run.retry_of_run_id,
+        "attempt_no": run.attempt_no,
+        "status": run.status,
+        "result_summary": run.result_summary,
+        "failure_category": run.failure_category,
+        "http_status": run.http_status,
+        "request_id": run.request_id,
+        "trace_id": run.trace_id,
+        "started_at": run.started_at.isoformat() if run.started_at else None,
+        "completed_at": run.completed_at.isoformat() if run.completed_at else None,
+        "created_at": run.created_at.isoformat(),
+        "updated_at": run.updated_at.isoformat(),
+    }
+
+
+def _agent_execution_timeout(settings: Any, agent_key: str) -> int:
+    return int(getattr(settings, f"{agent_key}_execution_timeout_seconds", 180))
 
 
 def _message_payload(message: Any) -> dict[str, Any]:
@@ -295,10 +533,19 @@ def _classify_execution_target(message: str, agent_key: str) -> str:
     return "specialist"
 
 
-def _run_spark_for_chat(body: ChatRunRequest, chat: Any, request: Request, session: Session, repository: ProjectMemoryRepository, user_id: int) -> dict[str, Any]:
+def _run_spark_for_chat(body: ChatRunRequest, chat: Any, request: Request, context_messages: list[dict[str, str]]) -> dict[str, Any]:
     settings = request.app.state.settings
-    context_messages = ContextAssembler(repository).for_chat(chat.chat_id, user_id, current_question=body.message, context_refs=body.context_refs, project_id=chat.project_id)
-    attachment_text = "\n\n".join(f"【附件：{item.get('name', '未命名')}】\n{item.get('content', '')[:30000]}" for item in body.attachments if item.get("content"))
+    attachment_parts: list[str] = []
+    for item in body.attachments:
+        if item.get("content"):
+            attachment_parts.append(f"【附件：{item.get('name', '未命名')}】\n{str(item['content'])[:30000]}")
+        elif item.get("file_id"):
+            parsed = item.get("parsed") if isinstance(item.get("parsed"), dict) else {}
+            attachment_parts.append(
+                f"【项目文件：{item.get('name', '未命名')}；ID：{item['file_id']}】\n"
+                + json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))[:30000]
+            )
+    attachment_text = "\n\n".join(attachment_parts)
     user_content = body.message + (("\n\n请结合以下附件内容回答：\n" + attachment_text) if attachment_text else "")
     system = "你是智研工坊的通用科研辅助助手。基于对话上下文回答概念和解释问题，不伪造文献、实验结果或项目知识。"
     try:
@@ -336,6 +583,39 @@ def _specialist_result_payload(spec: Any, call_result: Any, response: Any, error
         "memory_update_count": len(response.memory_updates) if response is not None else 0,
         "new_pending_count": len(tuple(staged_ids)),
         "trace_persisted": bool(staged_ids) or call_result.call_state.value in {"success", "failed"},
+    }
+
+
+def _specialist_input_needed_payload(spec: Any, preparation: Any) -> dict[str, Any]:
+    """Return a browser-safe local readiness result without calling a provider."""
+    questions = list(preparation.questions)
+    return {
+        "agent_key": spec.key,
+        "agent_title": spec.title,
+        "call_state": "not_called",
+        "failure_category": None,
+        "http_status": None,
+        "response_status": "need_user_input",
+        "summary_text": preparation.summary_text,
+        "artifacts": [],
+        "evidence": [],
+        "warnings": [],
+        "questions": questions,
+        "errors": [
+            {
+                "error_code": "E101_MISSING_REQUIRED_FIELD",
+                "message": f"请补充：{item['label']}",
+                "field": item["field"],
+                "recoverable": True,
+                "suggested_action": item["placeholder"],
+            }
+            for item in questions
+        ],
+        "artifact_count": 0,
+        "evidence_count": 0,
+        "memory_update_count": 0,
+        "new_pending_count": 0,
+        "trace_persisted": False,
     }
 
 

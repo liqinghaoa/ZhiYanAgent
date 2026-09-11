@@ -103,6 +103,12 @@ def test_missing_ag01_variables_lists_names_only(monkeypatch: pytest.MonkeyPatch
     assert settings.ag01_missing_variable_names() == AG01_ENV_NAMES
 
 
+def test_ag02_default_execution_budget_covers_the_published_complete_input_profile() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.ag02_execution_timeout_seconds == 240
+
+
 def test_safe_summary_never_contains_test_credential_values() -> None:
     settings = Settings(
         XINGCHEN_WORKFLOW_API_BASE="https://example.test/workflow",

@@ -78,18 +78,73 @@ def test_parseable_document_satisfies_research_background_requirement(router: De
     assert decision.route_target.value == "AG01_ResearchInsight"
 
 
-@pytest.mark.parametrize("task_type", ["experiment_design", "result_validation", "academic_output"])
-def test_unavailable_specialist_agents_are_strictly_blocked(
-    router: DeterministicRouter, task_type: str
+@pytest.mark.parametrize(
+    ("task_type", "route_target", "agent"),
+    [
+        ("experiment_design", "AG02_ExperimentDesign", "AG02"),
+        ("result_validation", "AG03_ResultValidation", "AG03"),
+        ("academic_output", "AG04_AcademicOutput", "AG04"),
+    ],
+)
+def test_projectless_specialist_agents_route_to_the_published_workflows(
+    router: DeterministicRouter, task_type: str, route_target: str, agent: str
 ) -> None:
     decision = router.decide(RoutingInput(task_type=task_type))
 
-    assert decision.required_fields_complete is False
-    assert decision.route_target.value == "AGENT_UNAVAILABLE"
-    assert decision.decision_status.value == "blocked"
-    assert len(decision.errors) == 1
-    assert decision.errors[0].error_code.value == "E300_AGENT_UNAVAILABLE"
+    assert decision.required_fields_complete is True
+    assert decision.route_target.value == route_target
+    assert decision.decision_status.value == "ready"
+    assert decision.suggested_next_agent == agent
+    assert decision.errors == []
     assert decision.request_json is None
+
+
+@pytest.mark.parametrize(
+    ("task_type", "project_stage", "expected_agent"),
+    [
+        ("experiment_design", "new", "AG01"),
+        ("result_validation", "experiment_design", "AG02"),
+        ("academic_output", "result_analysis", "AG03"),
+    ],
+)
+def test_project_stage_gate_blocks_agents_that_are_ahead_of_the_project(
+    router: DeterministicRouter,
+    task_type: str,
+    project_stage: str,
+    expected_agent: str,
+) -> None:
+    decision = router.decide(
+        RoutingInput(task_type=task_type, project_id="PRJ-ROUTER-GATE", project_stage=project_stage)
+    )
+
+    assert decision.required_fields_complete is False
+    assert decision.route_target.value == "NEED_USER_INPUT"
+    assert decision.decision_status.value == "blocked"
+    assert decision.suggested_next_agent == expected_agent
+    assert decision.errors[0].error_code.value == "E501_OUT_OF_SCOPE"
+
+
+@pytest.mark.parametrize(
+    ("task_type", "project_stage", "route_target"),
+    [
+        ("experiment_design", "research_positioning", "AG02_ExperimentDesign"),
+        ("result_validation", "experiment_execution_external", "AG03_ResultValidation"),
+        ("academic_output", "conclusion_validation", "AG04_AcademicOutput"),
+    ],
+)
+def test_project_stage_gate_allows_the_next_valid_specialist(
+    router: DeterministicRouter,
+    task_type: str,
+    project_stage: str,
+    route_target: str,
+) -> None:
+    decision = router.decide(
+        RoutingInput(task_type=task_type, project_id="PRJ-ROUTER-GATE", project_stage=project_stage)
+    )
+
+    assert decision.required_fields_complete is True
+    assert decision.route_target.value == route_target
+    assert decision.decision_status.value == "ready"
 
 
 def test_project_review_requires_only_project_id_and_never_reads_projectmemory(router: DeterministicRouter) -> None:

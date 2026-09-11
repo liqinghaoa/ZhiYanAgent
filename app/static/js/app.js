@@ -1,6 +1,6 @@
 (() => {
   const CLIENT_REQUEST_TIMEOUT_MS = 12 * 60 * 1000;
-  const state = { project: null, activeRequest: null, tasks: [], selectedContext: new Set(), selectedPendingUpdates: new Set(), pendingSourceTaskId: null, thinkingRow: null, chatSending: false, pendingComposerDraft: "", lastRequestWasCancelled: false, memoryTab: "project", memoryItems: [], versionHistory: [] };
+  const state = { project: null, activeRequest: null, backgroundRun: null, tasks: [], selectedContext: new Set(), selectedPendingUpdates: new Set(), pendingSourceTaskId: null, thinkingRow: null, chatSending: false, pendingComposerDraft: "", lastRequestWasCancelled: false, memoryTab: "project", memoryItems: [], versionHistory: [] };
   const demoAgents = {
     ag01: { title: "AG01 研究洞察", buttonId: "run-ag01-demo", stateId: "ag01-demo-call-state" },
     ag02: { title: "AG02 实验设计", buttonId: "run-ag02", stateId: "ag02-call-state" },
@@ -25,6 +25,8 @@
     "AG04 学术产出": "通常约 7-12 分钟，请耐心等待。",
     "Spark Ultra": "通常在 1 分钟内完成。",
   };
+  const defaultAgentEstimateSeconds = { ag01: 450, ag02: 570, ag03: 450, ag04: 570 };
+  const durationHistoryStoragePrefix = "zhiyan-agent-duration-seconds:";
 
   function shouldRunSpecialist(agentKey, prompt) {
     if (/重新运行|再次运行|重新生成|执行\s*AG0[1-4]|调用\s*AG0[1-4]/i.test(prompt)) return true;
@@ -37,6 +39,43 @@
   function showMessage(text, isError = false) {
     message.textContent = text;
     message.classList.toggle("error", isError);
+  }
+
+  function formatElapsed(seconds) {
+    const value = Math.max(0, Math.floor(Number(seconds) || 0));
+    return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+  }
+
+  function estimateRunDuration(agentKey) {
+    const fallback = defaultAgentEstimateSeconds[agentKey] || 300;
+    try {
+      const history = JSON.parse(localStorage.getItem(durationHistoryStoragePrefix + agentKey) || "[]")
+        .filter((value) => Number.isFinite(value) && value >= 15 && value <= 7200)
+        .slice(-5)
+        .sort((left, right) => left - right);
+      if (!history.length) return { seconds: fallback, source: "经验预估" };
+      return { seconds: history[Math.floor(history.length / 2)], source: "近期真实运行" };
+    } catch (_error) {
+      return { seconds: fallback, source: "经验预估" };
+    }
+  }
+
+  function runStartedAt(run) {
+    const timestamp = Date.parse(run?.started_at || run?.created_at || "");
+    return Number.isFinite(timestamp) ? timestamp : Date.now();
+  }
+
+  function rememberRunDuration(run, startedAt) {
+    if (!run || !["success", "partial_success", "need_user_input"].includes(run.status)) return;
+    const seconds = Math.round((Date.now() - startedAt) / 1000);
+    if (seconds < 15 || seconds > 7200) return;
+    try {
+      const key = durationHistoryStoragePrefix + run.agent_key;
+      const history = JSON.parse(localStorage.getItem(key) || "[]").filter((value) => Number.isFinite(value));
+      localStorage.setItem(key, JSON.stringify([...history, seconds].slice(-5)));
+    } catch (_error) {
+      // Estimation is an optional browser-local convenience and must not block a run.
+    }
   }
 
   async function requestJson(url, options = {}) {
@@ -829,7 +868,10 @@
       const status = document.createElement("p");
       status.className = "subtle";
       status.textContent = [
+        evidence.file_id ? `文件：${evidence.file_id}` : "",
+        Number.isInteger(evidence.page) ? `页码：${evidence.page}` : "",
         evidence.section ? `位置：${evidence.section}` : "",
+        evidence.source_id ? `来源：${evidence.source_id}` : "",
         evidence.evidence_level ? `级别：${evidence.evidence_level}` : "",
         evidence.verification_status ? `核验：${evidence.verification_status}` : "",
         evidence.access_status ? `访问：${evidence.access_status}` : "",
@@ -1222,9 +1264,26 @@
   const chatMessages = byId("chat-messages");
   const chatInput = byId("chat-input");
   let pendingAttachments = [];
+  let runRecoveryTimer = null;
   async function readPendingAttachments() {
     const files = [...(byId("attachment-input")?.files || [])];
-    return Promise.all(files.map(async (file) => ({ name: file.name, mime_type: file.type || "application/octet-stream", content: await file.text() })));
+    if (!files.length) return [];
+    if (!chatState.projectId) throw new Error("请先创建或打开项目，再上传研究文件。");
+    return Promise.all(files.map(async (file) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      form.append("purpose", "project_material");
+      const response = await fetch(`/api/projects/${encodeURIComponent(chatState.projectId)}/files`, { method: "POST", body: form });
+      let body = {};
+      try { body = await response.json(); } catch (_error) { /* use a stable UI message below */ }
+      if (!response.ok || !body.file) throw new Error(body.message || body.error || "文件上传失败。");
+      return {
+        file_id: body.file.file_id,
+        name: body.file.file_name,
+        mime_type: body.file.mime_type,
+        parse_status: body.file.parse_status,
+      };
+    }));
   }
   async function openProjectChat(projectId, task = null) {
     chatState.projectId = projectId;
@@ -1245,11 +1304,16 @@
     const button = byId("send-message");
     if (!button) return;
     button.classList.toggle("loading", Boolean(loading));
-    button.setAttribute("aria-label", loading ? "停止本页等待" : "发送");
-    button.title = loading ? "停止本页等待" : "发送";
+    button.disabled = Boolean(loading);
+    button.setAttribute("aria-label", loading ? "任务执行中，暂不能再次发送" : "发送");
+    button.title = loading ? "任务执行中" : "发送";
     const icon = byId("send-icon");
-    if (icon) { icon.textContent = loading ? "■" : "↑"; icon.classList.remove("hidden"); }
-    byId("send-spinner")?.classList.add("hidden");
+    if (icon) { icon.textContent = "↑"; icon.classList.toggle("hidden", Boolean(loading)); }
+    byId("send-spinner")?.classList.toggle("hidden", !loading);
+    byId("chat-composer")?.classList.toggle("is-waiting", Boolean(loading));
+    chatInput.readOnly = Boolean(loading);
+    byId("attach-button").disabled = Boolean(loading);
+    byId("memory-button").disabled = Boolean(loading);
   }
 
   function compactChatTitle(agentKey, prompt) {
@@ -1399,6 +1463,12 @@
       item.textContent = `${error.error_code}：${error.message}`;
       return item;
     });
+    appendGroup("还需补充", result.questions, (question) => {
+      const item = document.createElement("p");
+      item.className = "chat-result-message";
+      item.textContent = `${question.label || question.field || "输入项"}：${question.placeholder || "请补充后继续。"}`;
+      return item;
+    });
     if (result.new_pending_count > 0) {
       const review = document.createElement("button");
       review.type = "button";
@@ -1519,6 +1589,7 @@
       (body.messages || []).forEach((entry) => entry.role === "assistant"
         ? appendChatAssistant(entry.content, agentLabels[entry.source_type] || agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false })
         : appendChatMessage("user", entry.content));
+      recoverRunningChatRun();
       return;
     }
     if (!chatState.projectId || !chatState.taskId) { restoreWelcome(); return; }
@@ -1528,6 +1599,118 @@
     (body.messages || []).forEach((entry) => entry.role === "assistant"
       ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false })
       : appendChatMessage("user", entry.content));
+  }
+  function renderBackgroundRunWait() {
+    const backgroundRun = state.backgroundRun;
+    if (!backgroundRun?.detail) return;
+    const elapsed = Math.floor((Date.now() - backgroundRun.startedAt) / 1000);
+    const remaining = backgroundRun.estimate.seconds - elapsed;
+    const statusText = backgroundRun.status === "queued" ? "正在排队" : "正在执行";
+    const estimateText = remaining > 0
+      ? `预计还需约 ${formatElapsed(remaining)}`
+      : "已超过预计时长，仍在等待结果";
+    backgroundRun.title.textContent = `${backgroundRun.label} ${statusText}`;
+    backgroundRun.detail.textContent = `已等待 ${formatElapsed(elapsed)} · ${estimateText} · ${backgroundRun.estimate.source}`;
+  }
+
+  function startBackgroundRunWait(run) {
+    if (state.backgroundRun?.runId === run.run_id) {
+      state.backgroundRun.status = run.status;
+      renderBackgroundRunWait();
+      return;
+    }
+    stopBackgroundRunWait();
+    const row = document.createElement("div");
+    row.className = "chat-message assistant background-run-row";
+    const avatar = document.createElement("div");
+    avatar.className = "message-avatar";
+    avatar.textContent = "智";
+    const bubble = document.createElement("div");
+    bubble.className = "message-bubble background-run-bubble";
+    const indicator = document.createElement("button");
+    indicator.type = "button";
+    indicator.className = "run-waiting-indicator";
+    indicator.disabled = true;
+    indicator.setAttribute("aria-label", "任务正在执行");
+    const spinner = document.createElement("span");
+    spinner.className = "run-waiting-spinner";
+    indicator.append(spinner);
+    const copy = document.createElement("div");
+    const title = document.createElement("strong");
+    const detail = document.createElement("p");
+    copy.append(title, detail);
+    bubble.append(indicator, copy);
+    row.append(avatar, bubble);
+    chatMessages.append(row);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    state.backgroundRun = {
+      runId: run.run_id,
+      chatId: chatState.chatId,
+      agentKey: run.agent_key,
+      label: agentLabels[run.agent_key] || "Agent",
+      status: run.status,
+      startedAt: runStartedAt(run),
+      estimate: estimateRunDuration(run.agent_key),
+      row,
+      title,
+      detail,
+      intervalId: window.setInterval(renderBackgroundRunWait, 1000),
+    };
+    setSendLoading(true);
+    renderBackgroundRunWait();
+  }
+
+  function stopBackgroundRunWait(finalRun = null) {
+    const backgroundRun = state.backgroundRun;
+    if (!backgroundRun) return;
+    window.clearInterval(backgroundRun.intervalId);
+    backgroundRun.row.remove();
+    if (finalRun) rememberRunDuration(finalRun, backgroundRun.startedAt);
+    state.backgroundRun = null;
+    setSendLoading(false);
+  }
+
+  async function pollBackgroundRun() {
+    const backgroundRun = state.backgroundRun;
+    if (!backgroundRun || backgroundRun.chatId !== chatState.chatId) return;
+    try {
+      const body = await requestJson(`/api/chat/chats/${encodeURIComponent(backgroundRun.chatId)}/runs`);
+      const run = (body.runs || []).find((item) => item.run_id === backgroundRun.runId);
+      if (!run) {
+        stopBackgroundRunWait();
+        showMessage("未能读取本次运行状态，请刷新页面后在运行记录中核对。", true);
+        return;
+      }
+      if (run.status === "queued" || run.status === "running") {
+        backgroundRun.status = run.status;
+        renderBackgroundRunWait();
+        runRecoveryTimer = window.setTimeout(() => { void pollBackgroundRun(); }, 3000);
+        return;
+      }
+      stopBackgroundRunWait(run);
+      await loadChatHistory();
+      if (state.project) await Promise.all([refreshPendingUpdates(state.project.project_id), refreshProject(state.project.project_id)]);
+      showMessage(`${agentLabels[run.agent_key] || "Agent"}已结束，状态：${run.status}。`, run.status === "failed" || run.status === "blocked");
+    } catch (_error) {
+      runRecoveryTimer = window.setTimeout(() => { void pollBackgroundRun(); }, 3000);
+    }
+  }
+
+  function recoverRunningChatRun(options = {}) {
+    if (runRecoveryTimer) { window.clearTimeout(runRecoveryTimer); runRecoveryTimer = null; }
+    if (!chatState.chatId) { stopBackgroundRunWait(); return; }
+    requestJson(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/runs`).then((body) => {
+      const running = (body.runs || []).find((run) => run.status === "queued" || run.status === "running");
+      if (!running) {
+        const shouldRefreshCompletedRun = Boolean(state.backgroundRun) || Boolean(options.refreshWhenSettled);
+        stopBackgroundRunWait();
+        if (shouldRefreshCompletedRun) void loadChatHistory();
+        return;
+      }
+      startBackgroundRunWait(running);
+      showMessage(`${agentLabels[running.agent_key] || "Agent"}正在执行；完成后会自动恢复本次对话。`);
+      runRecoveryTimer = window.setTimeout(() => { void pollBackgroundRun(); }, 3000);
+    }).catch(() => null);
   }
   function renderExistingTaskMessages() {
     if (chatState.taskId) return;
@@ -1567,6 +1750,19 @@
     if (!panel || typeof chatState === "undefined") return;
     const show = !state.project && chatState.agentKey === "ag03";
     panel.classList.toggle("hidden", !show);
+    updateStandaloneAg03Mode();
+  }
+  function updateStandaloneAg03Mode() {
+    const mode = byId("standalone-ag03-analysis-mode")?.value || "descriptive";
+    const hypothesisRequired = byId("standalone-ag03-hypothesis-required");
+    const descriptionRequired = byId("standalone-ag03-description-required");
+    const note = byId("standalone-ag03-mode-note");
+    const isHypothesisValidation = mode === "hypothesis_validation";
+    if (hypothesisRequired) hypothesisRequired.textContent = isHypothesisValidation ? "*" : "（选填）";
+    if (descriptionRequired) descriptionRequired.textContent = isHypothesisValidation ? "*" : "（选填）";
+    if (note) note.textContent = isHypothesisValidation
+      ? "假设验证会将本次明确填写的假设和实验说明作为临时请求上下文，不会自动写入项目。"
+      : "描述性分析只汇总本次数据，不会判断研究假设。";
   }
   function standaloneAg03Body(prompt) {
     const rawResults = byId("standalone-ag03-results").value.trim();
@@ -1581,11 +1777,17 @@
     const saveToProject = byId("standalone-ag03-save-toggle").checked;
     const targetProjectId = byId("standalone-ag03-project").value;
     if (saveToProject && !targetProjectId) throw new Error("请选择要暂存建议的目标项目。");
+    const analysisMode = byId("standalone-ag03-analysis-mode").value;
+    const hypothesis = byId("standalone-ag03-hypothesis").value.trim() || null;
+    const experimentDescription = byId("standalone-ag03-description").value.trim() || null;
+    if (analysisMode === "hypothesis_validation" && !hypothesis) throw new Error("假设验证需要填写待验证假设。");
+    if (analysisMode === "hypothesis_validation" && !experimentDescription) throw new Error("假设验证需要填写实验或比较说明。");
     return {
       session_id: "web-standalone-ag03-" + Date.now(),
       user_query: prompt,
-      hypothesis: byId("standalone-ag03-hypothesis").value.trim() || null,
-      experiment_description: byId("standalone-ag03-description").value.trim() || null,
+      analysis_mode: analysisMode,
+      hypothesis,
+      experiment_description: experimentDescription,
       structured_results: structuredResults,
       save_to_project: saveToProject,
       target_project_id: saveToProject ? targetProjectId : null,
@@ -1693,6 +1895,7 @@
     if (enabled) await loadStandaloneAg03Projects();
     else { select.replaceChildren(); const option = document.createElement("option"); option.value = ""; option.textContent = "先勾选保存到项目"; select.append(option); }
   });
+  byId("standalone-ag03-analysis-mode").addEventListener("change", updateStandaloneAg03Mode);
   byId("confirm-selected-pending").addEventListener("click", () => { void confirmSelectedPendingUpdates(); });
   byId("sidebar-toggle").addEventListener("click", () => {
     const sidebar = byId("app-sidebar");
@@ -1756,7 +1959,7 @@
     cancelActiveRequest();
   });
   byId("chat-composer").addEventListener("submit", async (event) => {
-    event.preventDefault(); const prompt = chatInput.value.trim(); if (!prompt || state.chatSending) return;
+    event.preventDefault(); const prompt = chatInput.value.trim(); if (!prompt || state.chatSending || state.backgroundRun) return;
     let standaloneRequest = null;
     if (!state.project && chatState.agentKey === "ag03") {
       try { standaloneRequest = standaloneAg03Body(prompt); }
@@ -1765,7 +1968,7 @@
     state.pendingComposerDraft = prompt;
     state.chatSending = true; setSendLoading(true);
     let attachments = [];
-    try { attachments = await readPendingAttachments(); } catch (_error) { showMessage("附件读取失败，请确认文件可读后重试。", true); state.chatSending = false; setSendLoading(false); return; }
+    try { attachments = await readPendingAttachments(); } catch (error) { showMessage(error.message || "附件上传失败，请确认文件格式后重试。", true); state.chatSending = false; setSendLoading(false); return; }
     const displayPrompt = attachments.length ? `${prompt}\n\n附件：${attachments.map((item) => item.name).join("、")}` : prompt;
     // An independent AG03 run does not write AgentTrace or ProjectMemory, but
     // it is still a user-visible conversation.  Create its ordinary server
@@ -1780,8 +1983,7 @@
     }
     appendChatMessage("user", displayPrompt); chatInput.value = ""; chatInput.style.height = "auto";
     try { await persistChatMessage("user", displayPrompt); } catch (_error) { showMessage("消息保存失败，请稍后重试。", true); }
-    const attachmentContext = attachments.filter((item) => item.content).map((item) => `\n\n【附件：${item.name}】\n${item.content.slice(0, 120000)}`).join("");
-    byId("task-prompt").value = prompt + attachmentContext; byId("agent-selector").value = chatState.agentKey;
+    byId("task-prompt").value = prompt; byId("agent-selector").value = chatState.agentKey;
     pendingAttachments = []; byId("attachment-input").value = ""; byId("composer-context-chips").querySelectorAll(".attachment-chip").forEach((node) => node.remove());
     if (standaloneRequest) {
       standaloneRequest.chat_id = chatState.chatId;
@@ -1803,7 +2005,7 @@
     }
     const specialist = shouldRunSpecialist(chatState.agentKey, prompt);
     const target = specialist ? "specialist" : "spark";
-    const body = await runAgentRequest(specialist ? agentLabels[chatState.agentKey] : "Spark Ultra", `/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run`, { method: "POST", body: JSON.stringify({ message: prompt, context_refs: [...state.selectedContext], attachments, execution_target: target }) });
+    const body = await runAgentRequest(specialist ? agentLabels[chatState.agentKey] : "Spark Ultra", `/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run`, { method: "POST", headers: { "Content-Type": "application/json", "X-Zhiyan-Background": specialist ? "1" : "0" }, body: JSON.stringify({ message: prompt, context_refs: [...state.selectedContext], attachments, execution_target: target }) });
     if (body) {
       if (target === "spark") {
         if (body.error) {
@@ -1824,6 +2026,7 @@
       } else {
         const content = body.summary_text || "专业 Agent 已返回结构化结果。";
         appendChatAssistant(content, agentLabels[chatState.agentKey], body);
+        if (body.response_status === "queued") recoverRunningChatRun({ refreshWhenSettled: true });
         if (state.project) { await refreshPendingUpdates(state.project.project_id); await refreshProject(state.project.project_id); }
       }
     } else if (!state.lastRequestWasCancelled) {
