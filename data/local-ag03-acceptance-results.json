@@ -1,0 +1,15 @@
+[
+  {
+    "case": "descriptive",
+    "local_http_status": 200,
+    "elapsed_seconds": 179.941,
+    "result": {
+      "call_state": "success",
+      "response_status": null,
+      "response_agent_id": null,
+      "artifact_types": [],
+      "error_codes": [],
+      "error_messages": []
+    }
+  }
+]

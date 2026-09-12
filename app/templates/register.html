@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>注册 | 智研工坊</title><link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body><main class="auth-shell"><section class="panel auth-panel">
+  <p class="eyebrow">智研工坊</p><h1>创建账户</h1>
+  <p class="subtle">第一位注册用户将成为管理员，并接管迁移前的现有项目。</p>
+  <form id="register-form" class="auth-form">
+    <label>用户名<input name="username" autocomplete="username" required minlength="3"></label>
+    <label>密码<input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+    <label>确认密码<input name="password_confirm" type="password" autocomplete="new-password" required minlength="8"></label>
+    <button type="submit">注册</button>
+  </form>
+  <p id="auth-message" class="result-message" aria-live="polite"></p>
+  <p class="subtle">已有账户？<a href="/login">返回登录</a></p>
+</section></main><script src="/static/js/auth.js"></script></body></html>

@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "response_id": "RSP-EXEC-MOCK-0001",
+  "request_id": "REQ-EXEC-MOCK-0001",
+  "trace_id": "TRC-EXEC-MOCK-0001",
+  "project_id": "PRJ-EXEC-MOCK-0001",
+  "base_project_version": 1,
+  "agent_id": "AG01_ResearchInsight",
+  "agent_version": "0.2.0-dev",
+  "task_type": "research_insight",
+  "status": "partial_success",
+  "summary_text": "脱敏离线部分成功响应。",
+  "artifacts": [],
+  "evidence": [],
+  "memory_updates": [
+    {
+      "update_id": "UPD-EXEC-MOCK-0001",
+      "operation": "append",
+      "target_collection": "candidate_innovations",
+      "target_object_id": "INN-EXEC-MOCK-0001",
+      "base_project_version": 1,
+      "new_value": {
+        "innovation_id": "INN-EXEC-MOCK-0001",
+        "title": "脱敏候选创新",
+        "content_nature": "agent_suggestion",
+        "object_status": "proposed",
+        "confirmation_status": "pending_user",
+        "created_at": "2026-07-11T10:00:00+00:00"
+      },
+      "reason": "脱敏离线暂存建议",
+      "source_agent": "AG01_ResearchInsight",
+      "requires_confirmation": true,
+      "confirmation_status": "pending_user",
+      "created_at": "2026-07-11T10:00:00+00:00"
+    }
+  ],
+  "warnings": [],
+  "errors": [],
+  "next_actions": [],
+  "quality": {
+    "schema_valid": true,
+    "citation_check": "not_run",
+    "evidence_coverage": null,
+    "needs_human_review": true
+  },
+  "created_at": "2026-07-11T10:00:01+00:00"
+}

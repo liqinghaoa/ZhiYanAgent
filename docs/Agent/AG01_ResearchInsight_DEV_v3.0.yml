@@ -1,0 +1,2694 @@
+flowMeta:
+  name: AG01_ResearchInsight_DEV_v3.0
+  description: 面向科研选题与立项阶段，以用户上传文献、KB03论文线索和KB01权威背景为边界，生成可追溯证据表、方法比较、研究现状、研究问题和待验证候选创新。
+  avatarIcon: https://openres.xfyun.cn/xfyundoc/2026-01-13/6c4862aa-21a8-4d4c-a99c-4aba5b727079/1768290620559/4%402x.png
+  avatarColor: '#FFEAD5'
+  advancedConfig: '{"prologue":{"enabled":true,"inputExample":["","",""]},"textToSpeech":{"enabled":true,"vcn_cn":"x4_lingxiaoqi","vcn_en":"x4_EnUs_Luna"},"needGuide":false}'
+  category: 17
+  dslVersion: v1
+flowData:
+  nodes:
+  - id: node-start::e3e7f6dd-5a11-595f-a6c9-eb6cae116563
+    dragging: false
+    selected: false
+    width: 311
+    height: 74
+    position:
+      x: 0
+      y: 360
+    positionAbsolute:
+      x: 0
+      y: 360
+    type: 开始节点
+    data:
+      allowInputReference: false
+      allowOutputReference: true
+      label: 开始
+      status: ''
+      nodeMeta:
+        aliasName: 开始节点
+        nodeType: 基础节点
+      inputs: [
+        ]
+      outputs:
+      - id: 516dbefa-65bd-589a-ac8b-44a46e1dc7d2
+        name: AGENT_USER_INPUT
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: 用户本轮对话输入内容
+        required: true
+        deleteDisabled: true
+      - id: 7e0cff24-4d9a-5313-81be-4eff18bbbbd6
+        name: request_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          properties: [
+            ]
+          default: 自建系统传入AgentRequest JSON；平台手动试运行时可留空
+        required: false
+        customParameterType: xfyun-file
+      nodeParam: {
+        }
+      icon: https://oss-beijing-m8.openstorage.cn/pro-bucket/sparkBot/common/workflow/icon/start-node-icon.png
+      description: 工作流的开启节点，用于定义流程调用所需的业务变量信息。
+      updatable: false
+  - id: node-end::c9eb39ff-6c9e-5745-be20-54ff09ce4b2c
+    dragging: false
+    selected: false
+    width: 335
+    height: 74
+    position:
+      x: 5720
+      y: 360
+    positionAbsolute:
+      x: 5720
+      y: 360
+    type: 结束节点
+    data:
+      allowInputReference: true
+      allowOutputReference: false
+      label: 结束
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 结束节点
+        nodeType: 基础节点
+      inputs:
+      - id: 5d907f9a-ceb4-52db-884a-92fadb6431a5
+        name: response_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: ag01_response_json
+              id: c366eeef-02f4-5aa7-93ac-d6c3c0e603b8
+              nodeId: node-variable::6d74e513-41f2-56e4-89b4-f75440bfe42a
+            contentErrMsg: ''
+        fileType: ''
+      - id: 31744f40-83b8-551b-938b-8386ebb7670e
+        name: summary_text
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: ag01_summary_text
+              id: 59661416-50c0-5680-9a98-7aacf004511f
+              nodeId: node-variable::6d74e513-41f2-56e4-89b4-f75440bfe42a
+            contentErrMsg: ''
+        fileType: ''
+      - id: 15d97c1b-f231-52df-8c9f-b2be92521e48
+        name: status
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: ag01_status
+              id: 713fb22b-7cc1-5a90-943f-b168aef1059b
+              nodeId: node-variable::6d74e513-41f2-56e4-89b4-f75440bfe42a
+            contentErrMsg: ''
+        fileType: ''
+      outputs: [
+        ]
+      nodeParam:
+        template: ''
+        streamOutput: true
+        templateErrMsg: ''
+        outputMode: 0
+      icon: https://oss-beijing-m8.openstorage.cn/pro-bucket/sparkBot/common/workflow/icon/end-node-icon.png
+      description: 工作流的结束节点，用于输出工作流运行后的最终结果。
+      updatable: false
+  - id: ifly-code::9d92b351-a546-54cb-b199-94624942a96b
+    dragging: false
+    selected: false
+    width: 311
+    height: 100
+    position:
+      x: 440
+      y: 360
+    positionAbsolute:
+      x: 440
+      y: 360
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N01_INPUT_BRIDGE
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: b6c955d5-39f2-5815-b816-916268f7176c
+        name: request_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: request_json
+              id: 7e0cff24-4d9a-5313-81be-4eff18bbbbd6
+              nodeId: node-start::e3e7f6dd-5a11-595f-a6c9-eb6cae116563
+            contentErrMsg: ''
+        fileType: ''
+      - id: 73b9f6fc-db72-5db3-b824-7ed2206e5ac9
+        name: AGENT_USER_INPUT
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: AGENT_USER_INPUT
+              id: 516dbefa-65bd-589a-ac8b-44a46e1dc7d2
+              nodeId: node-start::e3e7f6dd-5a11-595f-a6c9-eb6cae116563
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 414ee805-3a39-5477-b089-c52f10ef186e
+        name: effective_request_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 68ceb4e3-54ef-55c2-90cd-5e74e41fd4f2
+        name: input_source
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      nodeParam:
+        uid: '21545866077'
+        code: |
+          # -*- coding: utf-8 -*-
+          import json
+
+
+          def normalize_text(value):
+              if value is None:
+                  return ""
+              if isinstance(value, str):
+                  return value.strip()
+              if isinstance(value, (dict, list)):
+                  return json.dumps(value, ensure_ascii=False)
+              return str(value).strip()
+
+
+          def main(request_json, AGENT_USER_INPUT):
+              formal_input = normalize_text(request_json)
+              debug_input = normalize_text(AGENT_USER_INPUT)
+              if formal_input:
+                  return {
+                      "effective_request_json": formal_input,
+                      "input_source": "request_json"
+                  }
+              if debug_input:
+                  return {
+                      "effective_request_json": debug_input,
+                      "input_source": "AGENT_USER_INPUT"
+                  }
+              return {
+                  "effective_request_json": "",
+                  "input_source": "empty"
+              }
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
+      updatable: false
+  - id: node-variable::46fa7b1c-df2e-52ce-956d-d8a0f572e1dc
+    dragging: false
+    selected: false
+    width: 362
+    height: 74
+    position:
+      x: 880
+      y: 360
+    positionAbsolute:
+      x: 880
+      y: 360
+    type: 变量存储器
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: V00_INIT_RUNTIME
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 变量存储器
+        nodeType: 基础节点
+      inputs:
+      - id: d7b49798-4def-5088-9b62-679fdf284d86
+        name: ag01_response_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: literal
+            content: '{}'
+            contentErrMsg: ''
+      - id: e6d3cce7-ba8c-56eb-b137-4c0a7469b35c
+        name: ag01_summary_text
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: literal
+            content: AG01工作流初始化
+            contentErrMsg: ''
+      - id: 9577a524-49eb-57dd-bcb9-c8470855f342
+        name: ag01_status
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: literal
+            content: failed
+            contentErrMsg: ''
+      outputs: [
+        ]
+      nodeParam:
+        uid: '21545866077'
+        method: set
+        appId: 12a0a7e2
+        flowId: '7483051260376670208'
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-node-variable.svg
+      description: 可以设定多个变量，用于长期保存数据，且持续生效和更新
+      updatable: false
+  - id: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+    dragging: false
+    selected: false
+    width: 362
+    height: 100
+    position:
+      x: 1320
+      y: 360
+    positionAbsolute:
+      x: 1320
+      y: 360
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N02_PARSE_VALIDATE_AND_PREPARE
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: 5f0fdccf-2a91-5c90-8b5b-ce30f4c53465
+        name: request_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: effective_request_json
+              id: 414ee805-3a39-5477-b089-c52f10ef186e
+              nodeId: ifly-code::9d92b351-a546-54cb-b199-94624942a96b
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 3fcf770e-5a37-5e9c-9130-825d61076416
+        name: route
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: f751341f-0806-55a9-a8ed-5ef9728c0dbf
+        name: normalized_request_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 10053cc8-4c67-5bee-ab72-e2fa4722ef3d
+        name: research_context_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 2d45d270-4757-579b-82b3-79e64fbdf93f
+        name: uploaded_sources_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: cd90f9f2-9d47-53aa-a25d-4fe4b7e0dfcb
+        name: errors_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 89b4a274-b5f6-5b8c-a6c3-b4f840ae8cdb
+        name: questions_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 33728dc6-81f8-5985-8f05-1de0abd825b7
+        name: request_id
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: a7245dd8-818e-5cb3-800b-e38fd9a53647
+        name: trace_id
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 1c15903a-8b43-5d4b-9c1a-e2f1be44a186
+        name: project_id
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 2f3e404e-fd28-5c5a-841a-0f8ed9bf6e6d
+        name: base_project_version
+        nameErrMsg: ''
+        schema:
+          type: integer
+          default: ''
+        required: false
+      nodeParam:
+        uid: '21545866077'
+        code: |
+          # -*- coding: utf-8 -*-
+          import json
+          from datetime import datetime, timezone
+
+
+          def compact(value):
+              return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+          def safe_text(value, limit=12000):
+              if value is None:
+                  return ""
+              return str(value).strip()[:limit]
+
+
+          def safe_int(value, default=0):
+              try:
+                  return int(value)
+              except Exception:
+                  return default
+
+
+          def make_error(code, message, field, action):
+              return {
+                  "error_code": code,
+                  "message": message,
+                  "field": field,
+                  "recoverable": True,
+                  "suggested_action": action
+              }
+
+
+          def contains_sensitive_rejected(root):
+              stack = [root]
+              while stack:
+                  current = stack.pop()
+                  if isinstance(current, dict):
+                      if current.get("privacy_level") == "sensitive_rejected":
+                          return True
+                      stack.extend(current.values())
+                  elif isinstance(current, list):
+                      stack.extend(current)
+              return False
+
+
+          def parse_value(value):
+              if isinstance(value, dict):
+                  return value, False
+              text = safe_text(value, 50000)
+              if not text:
+                  raise ValueError("输入为空")
+              fenced = text
+              if fenced.startswith("```json"):
+                  fenced = fenced[7:]
+              elif fenced.startswith("```"):
+                  fenced = fenced[3:]
+              if fenced.endswith("```"):
+                  fenced = fenced[:-3]
+              try:
+                  parsed = json.loads(fenced.strip())
+                  if not isinstance(parsed, dict):
+                      raise ValueError("顶层必须是JSON对象")
+                  return parsed, False
+              except json.JSONDecodeError:
+                  raise ValueError("request_json 为空或不是合法JSON（未收到自建系统请求上下文）")
+
+
+          def main(request_json):
+              result = {
+                  "route": "failed",
+                  "normalized_request_json": "{}",
+                  "research_context_json": "{}",
+                  "uploaded_sources_json": "[]",
+                  "errors_json": "[]",
+                  "questions_json": "[]",
+                  "request_id": "REQ-AG01-INVALID",
+                  "trace_id": "TRC-AG01-INVALID",
+                  "project_id": "PRJ-AG01-INVALID",
+                  "base_project_version": 1
+              }
+              try:
+                  request, debug_mode = parse_value(request_json)
+              except Exception as exc:
+                  result["errors_json"] = compact([make_error(
+                      "E100_INVALID_REQUEST",
+                      "无法解析AG01请求：" + safe_text(exc, 300),
+                      "request_json",
+                      "传入AgentRequest JSON，或在平台试运行框输入研究主题"
+                  )])
+                  return result
+
+              request_id = safe_text(request.get("request_id"))
+              trace_id = safe_text(request.get("trace_id"))
+              project_id = safe_text(request.get("project_id"))
+              base_version = safe_int(request.get("base_project_version"), 0)
+              result.update({
+                  "normalized_request_json": compact(request),
+                  "request_id": request_id or "REQ-AG01-INVALID",
+                  "trace_id": trace_id or "TRC-AG01-INVALID",
+                  "project_id": project_id or "PRJ-AG01-INVALID",
+                  "base_project_version": max(base_version, 1)
+              })
+
+              errors = []
+              required = {
+                  "schema_version": request.get("schema_version"),
+                  "request_id": request_id,
+                  "trace_id": trace_id,
+                  "project_id": project_id,
+                  "base_project_version": base_version,
+                  "task_type": request.get("task_type"),
+                  "context_snapshot": request.get("context_snapshot"),
+                  "payload": request.get("payload"),
+                  "caller": request.get("caller"),
+                  "created_at": request.get("created_at")
+              }
+              for field, value in required.items():
+                  if value is None or value == "" or value == {} or value == 0:
+                      errors.append(make_error(
+                          "E101_MISSING_REQUIRED_FIELD",
+                          "缺少或无法使用必填字段：" + field,
+                          field,
+                          "补充该字段后重新调用AG01"
+                      ))
+              if request.get("schema_version") not in (None, "1.0.0"):
+                  errors.append(make_error(
+                      "E102_SCHEMA_VALIDATION_FAILED",
+                      "AG01仅接受schema_version=1.0.0",
+                      "schema_version",
+                      "使用公共合同1.0.0重新构造请求"
+                  ))
+              if request.get("task_type") not in (None, "research_insight"):
+                  errors.append(make_error(
+                      "E103_UNSUPPORTED_TASK_TYPE",
+                      "该工作流仅处理research_insight任务",
+                      "task_type",
+                      "由AG00路由到正确的专业Agent"
+                  ))
+              for field, value, prefix in (
+                  ("request_id", request_id, "REQ-"),
+                  ("trace_id", trace_id, "TRC-"),
+                  ("project_id", project_id, "PRJ-")
+              ):
+                  if value and not value.startswith(prefix):
+                      errors.append(make_error(
+                          "E102_SCHEMA_VALIDATION_FAILED",
+                          field + "格式不符合公共合同",
+                          field,
+                          "使用" + prefix + "前缀"
+                      ))
+              if base_version < 1:
+                  errors.append(make_error(
+                      "E102_SCHEMA_VALIDATION_FAILED",
+                      "base_project_version必须大于等于1",
+                      "base_project_version",
+                      "传入当前项目版本"
+                  ))
+              if contains_sensitive_rejected(request):
+                  result["route"] = "blocked"
+                  errors.append(make_error(
+                      "E500_SENSITIVE_DATA_REJECTED",
+                      "请求包含被标记为拒绝处理的敏感数据",
+                      "privacy_level",
+                      "完成脱敏后重新提交"
+                  ))
+
+              payload = request.get("payload")
+              if not isinstance(payload, dict):
+                  payload = {}
+              snapshot = request.get("context_snapshot")
+              if not isinstance(snapshot, dict):
+                  snapshot = {}
+              user_query = safe_text(request.get("user_query") or payload.get("user_input"), 6000)
+              topic = safe_text(
+                  payload.get("research_topic")
+                  or snapshot.get("research_topic")
+                  or user_query,
+                  2000
+              )
+              if not user_query and not topic:
+                  errors.append(make_error(
+                      "E101_MISSING_REQUIRED_FIELD",
+                      "缺少研究主题或研究问题",
+                      "user_query",
+                      "说明研究主题、对象、任务和期望输出"
+                  ))
+
+              if errors and result["route"] != "blocked":
+                  result["route"] = "failed"
+                  result["errors_json"] = compact(errors)
+                  return result
+
+              focus_questions = payload.get("focus_questions")
+              if not isinstance(focus_questions, list):
+                  focus_questions = []
+              focus_questions = [safe_text(item, 1000) for item in focus_questions if safe_text(item, 1000)]
+              if not focus_questions and user_query:
+                  focus_questions = [user_query]
+              tasks = payload.get("requested_tasks")
+              if not isinstance(tasks, list) or not tasks:
+                  tasks = [
+                      "literature_evidence",
+                      "method_comparison",
+                      "research_gap",
+                      "candidate_innovations"
+                  ]
+              constraints = payload.get("research_constraints")
+              if not isinstance(constraints, list):
+                  constraints = []
+              known_constraints = snapshot.get("known_constraints")
+              if isinstance(known_constraints, list):
+                  constraints.extend(known_constraints)
+
+              uploaded_sources = []
+              uploaded = payload.get("uploaded_file_context")
+              if not isinstance(uploaded, list):
+                  uploaded = []
+              input_files = request.get("input_files")
+              if not isinstance(input_files, list):
+                  input_files = []
+              input_file_ids = {
+                  safe_text(item.get("file_id"), 160)
+                  for item in input_files
+                  if isinstance(item, dict)
+                  and safe_text(item.get("file_id"), 160).startswith("FILE-")
+                  and item.get("privacy_level") != "sensitive_rejected"
+              }
+              for file_index, item in enumerate(uploaded[:6], start=1):
+                  if not isinstance(item, dict):
+                      continue
+                  file_id = safe_text(item.get("file_id"), 160)
+                  title = safe_text(item.get("name") or "用户上传文献", 500)
+                  parsed = item.get("parsed")
+                  if not isinstance(parsed, dict):
+                      parsed = {}
+                  if (
+                      file_id not in input_file_ids
+                      or item.get("parse_status") != "parsed"
+                      or parsed.get("kind") != "pdf"
+                  ):
+                      continue
+                  excerpts = parsed.get("excerpts")
+                  if not isinstance(excerpts, list):
+                      excerpts = []
+                  for excerpt_index, excerpt in enumerate(excerpts[:8], start=1):
+                      if not isinstance(excerpt, dict):
+                          continue
+                      text = safe_text(excerpt.get("text"), 5000)
+                      page = safe_int(excerpt.get("page"), 0)
+                      if not text or not file_id.startswith("FILE-"):
+                          continue
+                      uploaded_sources.append({
+                          "source_id": "SRC-UPLOAD-%02d-%02d" % (file_index, excerpt_index),
+                          "source_type": "uploaded_document",
+                          "evidence_level": "C_project_material",
+                          "title": title,
+                          "authors": [],
+                          "year": None,
+                          "venue_or_publisher": None,
+                          "doi": None,
+                          "url": None,
+                          "file_id": file_id,
+                          "section": None,
+                          "page": page if page > 0 else None,
+                          "content": text,
+                          "relevance_score": None,
+                          "verification_status": "uploaded_text_parsed",
+                          "access_status": "local_parsed",
+                          "eligible_for_evidence": True
+                      })
+
+              provided_leads = []
+              source_title = safe_text(snapshot.get("source_title"), 500)
+              source_doi = safe_text(snapshot.get("source_doi"), 300)
+              source_url = safe_text(snapshot.get("source_url"), 1000)
+              if source_title or source_doi or source_url:
+                  provided_leads.append({
+                      "source_id": "SRC-USER-LEAD-01",
+                      "source_type": "user_provided_lead",
+                      "title": source_title,
+                      "doi": source_doi or None,
+                      "url": source_url or None,
+                      "eligible_for_evidence": False,
+                      "reason": "仅有书目信息或链接，尚无正文或外部核验结果"
+                  })
+
+              context = {
+                  "user_query": user_query,
+                  "research_topic": topic,
+                  "research_background": safe_text(
+                      payload.get("research_background")
+                      or snapshot.get("research_background_summary"),
+                      5000
+                  ),
+                  "focus_questions": focus_questions[:8],
+                  "requested_tasks": [safe_text(item, 100) for item in tasks[:10]],
+                  "research_constraints": [safe_text(item, 500) for item in constraints[:12]],
+                  "provided_source_leads": provided_leads,
+                  "requested_output": request.get("requested_output") or {},
+                  "debug_mode": debug_mode
+              }
+              result.update({
+                  "route": "ready",
+                  "research_context_json": compact(context),
+                  "uploaded_sources_json": compact(uploaded_sources),
+                  "errors_json": "[]",
+                  "questions_json": "[]"
+              })
+              return result
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
+      updatable: false
+  - id: if-else::ad070bc8-abe1-50f2-be54-3524d2b51805
+    dragging: false
+    selected: false
+    width: 362
+    height: 126
+    position:
+      x: 1760
+      y: 360
+    positionAbsolute:
+      x: 1760
+      y: 360
+    type: 分支器
+    data:
+      allowInputReference: true
+      allowOutputReference: false
+      label: B01_REQUEST_ROUTE
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 分支器
+        nodeType: 分支器
+      inputs:
+      - id: 3f911dbb-7ef9-51e7-809f-e17b9f3cd93b
+        name: input
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: route
+              id: 3fcf770e-5a37-5e9c-9130-825d61076416
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: 4196f99d-ac5c-537f-9dd8-cd5c697faf53
+        name: input1
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: literal
+            content: ready
+            contentErrMsg: ''
+      outputs: [
+        ]
+      nodeParam:
+        uid: '21545866077'
+        cases:
+        - level: 1
+          logicalOperator: and
+          id: branch_one_of::29966a39-5541-542b-9161-c5f3022c4717
+          conditions:
+          - leftVarIndex: 3f911dbb-7ef9-51e7-809f-e17b9f3cd93b
+            rightVarIndex: 4196f99d-ac5c-537f-9dd8-cd5c697faf53
+            compareOperatorErrMsg: ''
+            id: ''
+            compareOperator: eq
+        - level: 999
+          logicalOperator: and
+          id: branch_one_of::88ebda6a-079e-58d3-8382-b15ee7cb2312
+          conditions: [
+            ]
+        appId: 12a0a7e2
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-if-else.svg
+      description: 根据设立的条件，判断选择分支走向
+      updatable: false
+  - id: ifly-code::6d5d6154-a5e9-5a5a-823a-9ef2707152b6
+    dragging: false
+    selected: false
+    width: 312
+    height: 100
+    position:
+      x: 2200
+      y: 120
+    positionAbsolute:
+      x: 2200
+      y: 120
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N03_BUILD_KB_QUERIES
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: 99e7f0b4-e138-525d-8e82-77c2d0bb99bd
+        name: research_context_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: research_context_json
+              id: 10053cc8-4c67-5bee-ab72-e2fa4722ef3d
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 4e5f3cb7-ce64-5ae0-876f-922cd322e559
+        name: kb01_query
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 1781b81c-9ab4-5327-ab8f-6f0b3ea959af
+        name: kb03_query
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      nodeParam:
+        uid: '21545866077'
+        code: |
+          # -*- coding: utf-8 -*-
+          import json
+
+
+          def parse_object(value):
+              if isinstance(value, dict):
+                  return value
+              try:
+                  parsed = json.loads(str(value or "{}"))
+                  return parsed if isinstance(parsed, dict) else {}
+              except Exception:
+                  return {}
+
+
+          def clean(value, limit):
+              return " ".join(str(value or "").split())[:limit]
+
+
+          def main(research_context_json):
+              context = parse_object(research_context_json)
+              topic = clean(context.get("research_topic"), 500)
+              questions = context.get("focus_questions")
+              if not isinstance(questions, list):
+                  questions = []
+              question_text = "；".join(clean(item, 300) for item in questions[:3] if clean(item, 300))
+              seed = topic or question_text or "科研问题分析"
+              kb01_query = clean(
+                  "研究主题：%s；需要的权威背景：术语定义、科研规范、证据评价与方法比较原则。%s"
+                  % (seed, ("研究问题：" + question_text) if question_text else ""),
+                  900
+              )
+              kb03_query = clean(
+                  "研究主题：%s；研究问题：%s；检索目标：相关论文、方法、基线、结果、局限与研究空白。"
+                  % (seed, question_text or seed),
+                  1200
+              )
+              return {
+                  "kb01_query": kb01_query,
+                  "kb03_query": kb03_query
+              }
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
+      updatable: false
+  - id: knowledge-base::0f915f2b-0a6f-59ee-9321-8d7df80f2c51
+    dragging: false
+    selected: false
+    width: 312
+    height: 124
+    position:
+      x: 2640
+      y: 120
+    positionAbsolute:
+      x: 2640
+      y: 120
+    type: 知识库
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N04_RETRIEVE_KB01_AUTHORITY
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 知识库
+        nodeType: 工具
+      inputs:
+      - id: 97dfc7f8-f623-5cc3-bdf6-5f667c9e4fbf
+        name: query
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: kb01_query
+              id: 4e5f3cb7-ce64-5ae0-876f-922cd322e559
+              nodeId: ifly-code::6d5d6154-a5e9-5a5a-823a-9ef2707152b6
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: a07989af-eaab-4070-930f-efea0ab5ae27
+        name: results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          properties:
+          - id: 3bdb3690-00ac-4ac9-90fe-5daa54bf5e23
+            name: score
+            required: true
+            type: number
+            default: ''
+          - id: dc7c9fcb-c895-4cc0-8088-a5d0475ce484
+            name: docId
+            required: true
+            type: string
+            default: ''
+          - id: daaba875-33aa-400f-a981-5c3824f49b29
+            name: title
+            required: true
+            type: string
+            default: ''
+          - id: f5e2f36f-307f-4f32-93ed-857365efbc67
+            name: content
+            required: true
+            type: string
+            default: ''
+          - id: fde1f810-0a3b-45fc-bd73-6fc563d99a1b
+            name: context
+            required: true
+            type: string
+            default: ''
+          - id: ea1e5d94-36cc-46f2-bd99-c24f75534877
+            name: references
+            required: true
+            type: object
+            default: ''
+        required: true
+      nodeParam:
+        repoId:
+        - f1ade9c9222c4f2497fa196fc9f2859b
+        - f1ade9c9222c4f2497fa196fc9f2859b
+        - f1ade9c9222c4f2497fa196fc9f2859b
+        - f1ade9c9222c4f2497fa196fc9f2859b
+        search_mode: direct
+        handlingEdge: normal_one_of::4d2da321-6607-5bf4-9876-c6023f3aeea5
+        repoList:
+        - outerRepoId: f1ade9c9222c4f2497fa196fc9f2859b
+          address: https://oss-beijing-m8.openstorage.cn/SparkBotProd/
+          charCount: 36067
+          visibility: 0
+          icon: sparkBot/sparkBot_1691136308772_i讯飞图片.png
+          description: 智研工坊计算机学科权威知识库开发版，主要收录人工智能、机器学习、深度学习、计算机视觉、评价指标、数据集和主流框架的官方或权威资料。主要服务AG01研究洞察、AG02指标选择和AG04术语一致性检查。当前版本为DEV
+            v0.1，不用于正式比赛发布。
+          updateTime: '2026-07-20T20:02:45.000+08:00'
+          source: 0
+          userId: '21913554375'
+          fileCount: 9
+          spaceId: 12888
+          coreRepoId: f1ade9c9222c4f2497fa196fc9f2859b
+          deleted: false
+          corner: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/rag/Stellar@1x.png
+          createTime: '2026-07-19T20:16:34.000+08:00'
+          isTop: false
+          enableAudit: false
+          name: KB01_Auth_DEV_v01
+          id: 140169
+          tag: AIUI-RAG2
+          status: 1
+        repoIdErrMsg: ''
+        exceptionHandlingEdge: fail_one_of::9bdd27b4-b82b-5dc9-9b97-f21ba1da15ea
+        ragType: AIUI-RAG2
+        topN: 5
+        score: 0.03
+        uid: '14314292594'
+        appId: 12a0a7e2
+        repos:
+        - repoId: f1ade9c9222c4f2497fa196fc9f2859b
+          name: KB01_Auth_DEV_v01
+          description: 智研工坊计算机学科权威知识库开发版，主要收录人工智能、机器学习、深度学习、计算机视觉、评价指标、数据集和主流框架的官方或权威资料。主要服务AG01研究洞察、AG02指标选择和AG04术语一致性检查。当前版本为DEV
+            v0.1，不用于正式比赛发布。
+          docIds: [
+            ]
+        callLogic: direct
+        flowId: '7500326964670300160'
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-knowledge.svg
+      description: 调用知识库，可以指定知识库进行知识检索和答复
+      updatable: false
+  - id: knowledge-base::09232aa6-590c-5df8-8a30-5a85294568e4
+    dragging: false
+    selected: false
+    width: 312
+    height: 124
+    position:
+      x: 3080
+      y: 120
+    positionAbsolute:
+      x: 3080
+      y: 120
+    type: 知识库
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N05_RETRIEVE_KB03_PAPERS
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 知识库
+        nodeType: 工具
+      inputs:
+      - id: 9d3ceccc-2f94-5377-81cf-18137c5de4dc
+        name: query
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: kb03_query
+              id: 1781b81c-9ab4-5327-ab8f-6f0b3ea959af
+              nodeId: ifly-code::6d5d6154-a5e9-5a5a-823a-9ef2707152b6
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 85bcb4d0-026f-4efc-9baf-45f406b03ce5
+        name: results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          properties:
+          - id: 168ab3e8-f565-46a1-867d-0ee93ff65a5a
+            name: score
+            required: true
+            type: number
+            default: ''
+          - id: e70fa831-b439-403c-9818-2d89ea8b4b31
+            name: docId
+            required: true
+            type: string
+            default: ''
+          - id: c64e67c1-80a6-42df-aaea-cf702a3b18d5
+            name: title
+            required: true
+            type: string
+            default: ''
+          - id: c9c5c1ea-dd9b-474b-a0ad-6edab5334577
+            name: content
+            required: true
+            type: string
+            default: ''
+          - id: cb0f26d4-e796-4ea6-8bb5-0944dc300f24
+            name: context
+            required: true
+            type: string
+            default: ''
+          - id: 26b93c9c-ed17-48c2-8f5a-bee731efb8ba
+            name: references
+            required: true
+            type: object
+            default: ''
+        required: true
+      nodeParam:
+        repoId:
+        - aeb681eee0e34c0081123a734c6dec2d
+        - aeb681eee0e34c0081123a734c6dec2d
+        - aeb681eee0e34c0081123a734c6dec2d
+        search_mode: direct
+        handlingEdge: normal_one_of::a091e9da-0d7b-5459-a2af-ece044bfb79a
+        repoList:
+        - outerRepoId: aeb681eee0e34c0081123a734c6dec2d
+          address: https://oss-beijing-m8.openstorage.cn/SparkBotProd/
+          charCount: 1031299
+          visibility: 0
+          icon: sparkBot/sparkBot_1691136308772_i讯飞图片.png
+          description: 智研工坊人工智能论文知识库开发版，收录与首期Demo直接相关的人工智能、机器学习、计算机视觉和医学图像分析精选开放获取论文、经典方法论文及高质量综述。主要服务AG01的文献证据、方法比较、研究现状和研究空白分析。
+          updateTime: '2026-07-20T20:03:04.000+08:00'
+          source: 0
+          userId: '21913554375'
+          fileCount: 19
+          spaceId: 12888
+          coreRepoId: aeb681eee0e34c0081123a734c6dec2d
+          deleted: false
+          corner: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/rag/Stellar@1x.png
+          createTime: '2026-07-19T20:17:34.000+08:00'
+          isTop: false
+          enableAudit: false
+          name: KB03_Paper_DEV_v01
+          id: 140173
+          tag: AIUI-RAG2
+          status: 1
+        repoIdErrMsg: ''
+        exceptionHandlingEdge: fail_one_of::8cba1ef2-2d0b-5511-88df-e2cbf83d20ce
+        ragType: AIUI-RAG2
+        topN: 5
+        score: 0.03
+        uid: '14314292594'
+        appId: 12a0a7e2
+        repos:
+        - repoId: aeb681eee0e34c0081123a734c6dec2d
+          name: KB03_Paper_DEV_v01
+          description: 智研工坊人工智能论文知识库开发版，收录与首期Demo直接相关的人工智能、机器学习、计算机视觉和医学图像分析精选开放获取论文、经典方法论文及高质量综述。主要服务AG01的文献证据、方法比较、研究现状和研究空白分析。
+          docIds: [
+            ]
+        callLogic: direct
+        flowId: '7500326964670300160'
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-knowledge.svg
+      description: KB03 论文语料检索；导入后必须在星辰平台手动绑定 KB03。
+      updatable: false
+  - id: ifly-code::cd4a976a-7b68-5518-bafc-fce0ed70be3b
+    dragging: false
+    selected: false
+    width: 362
+    height: 100
+    position:
+      x: 3520
+      y: 120
+    positionAbsolute:
+      x: 3520
+      y: 120
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N06_BUILD_SOURCE_BUNDLE
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: 7dab14f7-8360-5860-a707-7e65fb552d11
+        name: uploaded_sources_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: uploaded_sources_json
+              id: 2d45d270-4757-579b-82b3-79e64fbdf93f
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: 49a22e3e-de9a-509a-bc37-53d52d7e0dd8
+        name: research_context_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: research_context_json
+              id: 10053cc8-4c67-5bee-ab72-e2fa4722ef3d
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: dff81c85-1497-4ae8-b8a6-1697d587e9ab
+        name: kb01_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: a07989af-eaab-4070-930f-efea0ab5ae27
+              nodeId: knowledge-base::0f915f2b-0a6f-59ee-9321-8d7df80f2c51
+            contentErrMsg: ''
+        fileType: ''
+      - id: 7226f042-71cf-4217-94ec-ba0eb063d516
+        name: kb03_results
+        nameErrMsg: ''
+        schema:
+          type: array-object
+          value:
+            type: ref
+            content:
+              name: results
+              id: 85bcb4d0-026f-4efc-9baf-45f406b03ce5
+              nodeId: knowledge-base::09232aa6-590c-5df8-8a30-5a85294568e4
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: e41fafae-2e51-50e3-9336-bb59225d3d51
+        name: source_bundle_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: cc2d1874-970a-5e2b-bf61-ce156a24abaa
+        name: evidence_source_count
+        nameErrMsg: ''
+        schema:
+          type: integer
+          default: ''
+        required: false
+      - id: d8d05164-35a7-5fe2-8256-7242672bb7f5
+        name: authority_context_count
+        nameErrMsg: ''
+        schema:
+          type: integer
+          default: ''
+        required: false
+      - id: 0db6c11d-aac8-5c3f-8cb7-582d8c3dcd83
+        name: unverified_lead_count
+        nameErrMsg: ''
+        schema:
+          type: integer
+          default: ''
+        required: false
+      - id: 6867b7ca-6755-5564-8bcb-ffb17bf4d1ef
+        name: bundle_warnings_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      nodeParam:
+        uid: '21545866077'
+        code: |
+          # -*- coding: utf-8 -*-
+          import json
+
+
+          def compact(value):
+              return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+          def parse_list(value):
+              if isinstance(value, list):
+                  return value
+              if isinstance(value, dict):
+                  for key in ("results", "result", "data"):
+                      if isinstance(value.get(key), list):
+                          return value[key]
+                  return []
+              try:
+                  parsed = json.loads(str(value or "[]"))
+                  return parse_list(parsed)
+              except Exception:
+                  return []
+
+
+          def text(value, limit=5000):
+              if value is None:
+                  return ""
+              return " ".join(str(value).split())[:limit]
+
+
+          def number(value):
+              try:
+                  score = float(value)
+                  return score if 0 <= score <= 1 else None
+              except Exception:
+                  return None
+
+
+          def nested_value(item, keys):
+              for container_name in ("references", "docInfo"):
+                  container = item.get(container_name)
+                  if isinstance(container, dict):
+                      for key in keys:
+                          if container.get(key) not in (None, ""):
+                              return container.get(key)
+              for key in keys:
+                  if item.get(key) not in (None, ""):
+                      return item.get(key)
+              return None
+
+
+          def main(uploaded_sources_json, kb01_results, kb03_results, research_context_json):
+              uploaded = parse_list(uploaded_sources_json)
+              authority = []
+              for index, item in enumerate(parse_list(kb01_results)[:5], start=1):
+                  if not isinstance(item, dict):
+                      continue
+                  content = text(item.get("content") or item.get("context"), 2400)
+                  if not content:
+                      continue
+                  authority.append({
+                      "source_id": "SRC-KB01-%02d" % index,
+                      "source_type": "authority_context",
+                      "title": text(item.get("title") or item.get("fileName") or "KB01权威背景", 400),
+                      "content": content,
+                      "relevance_score": number(item.get("score")),
+                      "eligible_for_evidence": False,
+                      "reason": "KB01仅用于术语、规范和权威上下文，不作为论文效果证据"
+                  })
+
+              paper_sources = []
+              paper_leads = []
+              for index, item in enumerate(parse_list(kb03_results)[:8], start=1):
+                  if not isinstance(item, dict):
+                      continue
+                  title = text(item.get("title") or item.get("fileName"), 500)
+                  content = text(item.get("content") or item.get("context"), 3500)
+                  locator = text(item.get("chunkId") or item.get("docId"), 300)
+                  source = {
+                      "source_id": "SRC-KB03-%02d" % index,
+                      "source_type": "knowledge_base_paper",
+                      "evidence_level": "B_peer_reviewed",
+                      "title": title,
+                      "authors": [],
+                      "year": None,
+                      "venue_or_publisher": None,
+                      "doi": None,
+                      "url": None,
+                      "file_id": None,
+                      "section": text(nested_value(item, ("section", "chapter")), 300) or None,
+                      "page": None,
+                      "content": content,
+                      "relevance_score": number(item.get("score")),
+                      "verification_status": "kb_metadata_present",
+                      "access_status": "kb_retrieved",
+                      "locator": locator,
+                      "eligible_for_evidence": bool(title and content and locator)
+                  }
+                  raw_year = nested_value(item, ("year", "publicationYear"))
+                  try:
+                      year = int(raw_year)
+                      source["year"] = year if 1000 <= year <= 9999 else None
+                  except Exception:
+                      pass
+                  raw_authors = nested_value(item, ("authors", "author"))
+                  if isinstance(raw_authors, list):
+                      source["authors"] = [text(value, 160) for value in raw_authors[:20] if text(value, 160)]
+                  elif raw_authors:
+                      source["authors"] = [text(raw_authors, 500)]
+                  for target, keys, limit in (
+                      ("venue_or_publisher", ("venue", "publisher", "journal"), 400),
+                      ("doi", ("doi", "DOI"), 300),
+                      ("url", ("url", "sourceUrl"), 1000)
+                  ):
+                      raw = nested_value(item, keys)
+                      source[target] = text(raw, limit) or None
+                  raw_page = nested_value(item, ("page", "pageNumber"))
+                  try:
+                      page = int(raw_page)
+                      source["page"] = page if page > 0 else None
+                  except Exception:
+                      pass
+                  if source["eligible_for_evidence"]:
+                      paper_sources.append(source)
+                  elif title or content:
+                      source["reason"] = "缺少题名、正文或可定位标识，仅作为检索线索"
+                      paper_leads.append(source)
+
+              valid_uploaded = [
+                  item for item in uploaded
+                  if isinstance(item, dict)
+                  and item.get("eligible_for_evidence") is True
+                  and text(item.get("content"))
+                  and text(item.get("file_id")).startswith("FILE-")
+              ]
+              context = {}
+              try:
+                  context = json.loads(str(research_context_json or "{}"))
+              except Exception:
+                  pass
+              user_leads = context.get("provided_source_leads") if isinstance(context, dict) else []
+              if not isinstance(user_leads, list):
+                  user_leads = []
+              warnings = []
+              if paper_leads:
+                  warnings.append({
+                      "warning_code": "W_AG01_KB03_METADATA_INCOMPLETE",
+                      "message": "部分KB03命中缺少题名或定位信息，仅作为待核验线索。"
+                  })
+              if user_leads:
+                  warnings.append({
+                      "warning_code": "W_AG01_USER_SOURCE_UNVERIFIED",
+                      "message": "用户提供的DOI或URL尚无正文核验结果，未直接生成EvidenceItem。"
+                  })
+              eligible = (valid_uploaded + paper_sources)[:16]
+              if not eligible:
+                  warnings.append({
+                      "warning_code": "W_AG01_NO_FORMAL_EVIDENCE",
+                      "message": "当前没有满足题名与定位要求的正式证据来源。"
+                  })
+              bundle = {
+                  "eligible_evidence_sources": eligible,
+                  "authority_context": authority,
+                  "unverified_leads": (paper_leads + user_leads)[:12],
+                  "evidence_policy": {
+                      "kb01_can_create_evidence": False,
+                      "kb03_requires_title_content_locator": True,
+                      "user_doi_url_requires_fulltext_or_external_verification": True,
+                      "uploaded_pdf_excerpt_requires_file_id_and_page_text": True
+                  },
+                  "warnings": warnings
+              }
+              return {
+                  "source_bundle_json": compact(bundle),
+                  "evidence_source_count": len(eligible),
+                  "authority_context_count": len(authority),
+                  "unverified_lead_count": len(paper_leads) + len(user_leads),
+                  "bundle_warnings_json": compact(warnings)
+              }
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
+      updatable: false
+  - id: spark-llm::e3d8c275-c2e7-5df4-be95-04d5449bea82
+    dragging: false
+    selected: false
+    width: 346
+    height: 124
+    position:
+      x: 3960
+      y: 120
+    positionAbsolute:
+      x: 3960
+      y: 120
+    type: 大模型
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N07_GENERATE_RESEARCH_INSIGHT
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 大模型
+        nodeType: 基础节点
+      inputs:
+      - id: 1e9ecf66-f1e6-5ff9-8f15-82fdac065515
+        name: research_context_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: research_context_json
+              id: 10053cc8-4c67-5bee-ab72-e2fa4722ef3d
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: cf5a2e1e-f337-5260-9c2b-18e3499d26e1
+        name: source_bundle_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: source_bundle_json
+              id: e41fafae-2e51-50e3-9336-bb59225d3d51
+              nodeId: ifly-code::cd4a976a-7b68-5518-bafc-fce0ed70be3b
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: d32207fb-304d-5e88-a59d-f45d7e3a1bc0
+        name: output
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      nodeParam:
+        topK: 4
+        template: |-
+          请按系统规则完成一次受控的研究洞察生成。
+
+          研究上下文：
+          {{research_context_json}}
+
+          受控来源包：
+          {{source_bundle_json}}
+
+          先在内部核对source_id，再输出规定JSON。若没有正式证据来源，仍可提出研究问题和待验证建议，但evidence_interpretations必须为空，并明确证据不足。
+        enableChatHistoryV2:
+          isEnabled: false
+          rounds: 1
+        handlingEdge: normal_one_of::4358a492-18c8-5253-8609-71707b80d5dd
+        auditing: default
+        llmId: 110
+        exceptionHandlingEdge: fail_one_of::9a8d4742-caf9-5020-9279-9d296e3b3d72
+        url: wss://spark-api.xf-yun.com/v4.0/chat
+        uid: '21545866077'
+        patchId: '0'
+        templateErrMsg: ''
+        domain: 4.0Ultra
+        appId: 12a0a7e2
+        maxTokens: 8192
+        temperature: 0.15
+        systemTemplate: |-
+          你是智研工坊的研究洞察Agent（AG01）。你的任务是把给定研究上下文和受控来源整理成结构化研究洞察草案。
+
+          必须遵守：
+          1. 只能引用来源包中确实存在的source_id，不得创造来源、作者、题名、DOI、URL、页码、数据或实验结论。
+          2. eligible_evidence_sources可用于事实性证据；authority_context仅用于术语、规范和方法原则；unverified_leads只能标记为待核验线索。
+          3. 研究空白不能由“没有检索到”直接推出；必须写明当前来源边界。
+          4. 候选创新属于agent_suggestion，必须等待用户和后续实验验证。
+          5. 只输出一个JSON对象，不要Markdown围栏，不要解释性前后缀。
+
+          JSON结构：
+          {
+            "research_questions": ["..."],
+            "evidence_interpretations": [
+              {
+                "source_id": "SRC-...",
+                "evidence_summary": "仅概括该来源片段直接支持的内容",
+                "relation": "supports|partially_supports|contradicts|does_not_address|uncertain",
+                "claim_ids": ["CLM-AG01-001"]
+              }
+            ],
+            "method_comparison": {
+              "comparison_dimensions": [],
+              "methods": [],
+              "advantages": [],
+              "limitations": [],
+              "boundary": "..."
+            },
+            "research_status": ["..."],
+            "research_gaps": ["..."],
+            "candidate_innovations": ["..."],
+            "generation_warnings": ["..."]
+          }
+        model: spark
+        setAnswerContentErrMsg: ''
+        serviceId: bm4
+        respFormat: 0
+        llmIdErrMsg: ''
+      retryConfig:
+        shouldRetry: true
+        customOutput: |-
+          {
+            "output": ""
+          }
+        timeout: 120
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-model.svg
+      description: 根据输入的提示词，调用选定的大模型，对提示词作出回答
+      updatable: false
+  - id: ifly-code::27c67373-eff0-5ff1-a7c4-394b6eb0ac12
+    dragging: false
+    selected: false
+    width: 362
+    height: 100
+    position:
+      x: 4400
+      y: 120
+    positionAbsolute:
+      x: 4400
+      y: 120
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N08_GATE_AND_PACKAGE
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: 0b043b7b-67cb-5fad-a0dd-571f8b2d5628
+        name: normalized_request_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: normalized_request_json
+              id: f751341f-0806-55a9-a8ed-5ef9728c0dbf
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: 0197f2ab-7722-57c8-9328-f30572b0211d
+        name: research_context_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: research_context_json
+              id: 10053cc8-4c67-5bee-ab72-e2fa4722ef3d
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: dfa0b51c-76d8-55c1-bdec-c7300c4a6375
+        name: source_bundle_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: source_bundle_json
+              id: e41fafae-2e51-50e3-9336-bb59225d3d51
+              nodeId: ifly-code::cd4a976a-7b68-5518-bafc-fce0ed70be3b
+            contentErrMsg: ''
+        fileType: ''
+      - id: d8ce9b76-21a9-5cdd-8acb-3e7f39386d30
+        name: insight_draft_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: output
+              id: d32207fb-304d-5e88-a59d-f45d7e3a1bc0
+              nodeId: spark-llm::e3d8c275-c2e7-5df4-be95-04d5449bea82
+            contentErrMsg: ''
+        fileType: ''
+      - id: 55dc96fa-6cc5-5603-bd0b-ee7f88150a31
+        name: bundle_warnings_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: bundle_warnings_json
+              id: 6867b7ca-6755-5564-8bcb-ffb17bf4d1ef
+              nodeId: ifly-code::cd4a976a-7b68-5518-bafc-fce0ed70be3b
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 9f16e08a-841e-5b8a-b14c-fda7705a3959
+        name: response_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 5c3d1946-a1c2-5c3d-9109-b3eb8c1bb199
+        name: summary_text
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 4fb28eaa-4ba3-529b-9fc3-15bcf39de0dc
+        name: status
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      nodeParam:
+        uid: '21545866077'
+        code: |
+          # -*- coding: utf-8 -*-
+          import json
+          from datetime import datetime, timezone
+
+
+          AGENT_ID = "AG01_ResearchInsight"
+          AGENT_VERSION = "0.3.0-dev"
+          TASK_TYPE = "research_insight"
+          ALLOWED_RELATIONS = {
+              "supports", "partially_supports", "contradicts",
+              "does_not_address", "uncertain"
+          }
+
+
+          def compact(value):
+              return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+          def text(value, limit=4000):
+              if value is None:
+                  return ""
+              return " ".join(str(value).split())[:limit]
+
+
+          def safe_int(value, default=0):
+              try:
+                  return int(value)
+              except Exception:
+                  return default
+
+
+          def parse_object(value):
+              if isinstance(value, dict):
+                  return value, True
+              raw = str(value or "").strip()
+              if raw.startswith("```json"):
+                  raw = raw[7:]
+              elif raw.startswith("```"):
+                  raw = raw[3:]
+              if raw.endswith("```"):
+                  raw = raw[:-3]
+              try:
+                  parsed = json.loads(raw.strip() or "{}")
+                  return (parsed, True) if isinstance(parsed, dict) else ({}, False)
+              except Exception:
+                  return {}, False
+
+
+          def as_list(value):
+              return value if isinstance(value, list) else []
+
+
+          def unique_strings(value, limit=20, item_limit=1500):
+              result = []
+              for item in as_list(value):
+                  if isinstance(item, dict):
+                      candidate = text(
+                          item.get("text")
+                          or item.get("question")
+                          or item.get("gap")
+                          or item.get("innovation")
+                          or item.get("summary"),
+                          item_limit
+                      )
+                  else:
+                      candidate = text(item, item_limit)
+                  if candidate and candidate not in result:
+                      result.append(candidate)
+                  if len(result) >= limit:
+                      break
+              return result
+
+
+          def warning(code, message, affected=None, action=None):
+              return {
+                  "warning_code": code,
+                  "message": message,
+                  "affected_object_ids": affected or [],
+                  "suggested_action": action
+              }
+
+
+          def artifact(artifact_id, artifact_type, title, summary, data, evidence_ids, now):
+              return {
+                  "artifact_id": artifact_id,
+                  "artifact_type": artifact_type,
+                  "title": title,
+                  "content_type": "application/json",
+                  "summary": summary,
+                  "content": data,
+                  "structured_data": data,
+                  "file_ref": None,
+                  "source_agent": AGENT_ID,
+                  "source_agent_version": AGENT_VERSION,
+                  "object_status": "proposed",
+                  "confirmation_status": "pending_user",
+                  "evidence_ids": evidence_ids,
+                  "created_at": now,
+                  "version": 1
+              }
+
+
+          def main(
+              normalized_request_json,
+              research_context_json,
+              source_bundle_json,
+              insight_draft_json,
+              bundle_warnings_json
+          ):
+              request, request_ok = parse_object(normalized_request_json)
+              context, context_ok = parse_object(research_context_json)
+              bundle, bundle_ok = parse_object(source_bundle_json)
+              draft, draft_ok = parse_object(insight_draft_json)
+              now = datetime.now(timezone.utc).isoformat()
+              stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
+
+              eligible_sources = as_list(bundle.get("eligible_evidence_sources"))
+              source_map = {
+                  text(item.get("source_id"), 200): item
+                  for item in eligible_sources
+                  if isinstance(item, dict) and text(item.get("source_id"), 200)
+              }
+              interpretations = as_list(draft.get("evidence_interpretations"))
+              selected = []
+              selected_meta = {}
+              for item in interpretations:
+                  if not isinstance(item, dict):
+                      continue
+                  source_id = text(item.get("source_id"), 200)
+                  if source_id in source_map and source_id not in selected:
+                      selected.append(source_id)
+                      selected_meta[source_id] = item
+              if draft_ok and source_map and not selected:
+                  selected = list(source_map.keys())[:6]
+
+              evidence = []
+              for index, source_id in enumerate(selected[:10], start=1):
+                  source = source_map[source_id]
+                  meta = selected_meta.get(source_id, {})
+                  relation = text(meta.get("relation"), 100)
+                  if relation not in ALLOWED_RELATIONS:
+                      relation = "uncertain"
+                  raw_claim_ids = meta.get("claim_ids")
+                  claim_ids = []
+                  if isinstance(raw_claim_ids, list):
+                      claim_ids = [
+                          text(value, 200)
+                          for value in raw_claim_ids[:8]
+                          if text(value, 200).startswith("CLM-")
+                      ]
+                  summary = text(meta.get("evidence_summary"), 1800)
+                  if not summary:
+                      summary = text(source.get("content"), 900)
+                  evidence_id = "EVD-AG01-%s-%02d" % (stamp, index)
+                  evidence.append({
+                      "evidence_id": evidence_id,
+                      "source_id": source_id,
+                      "source_type": text(source.get("source_type"), 200) or "unknown",
+                      "evidence_level": source.get("evidence_level") or "D_unverified",
+                      "title": text(source.get("title"), 500) or "未命名来源",
+                      "authors": [text(item, 200) for item in as_list(source.get("authors"))[:20] if text(item, 200)],
+                      "year": source.get("year") if isinstance(source.get("year"), int) else None,
+                      "venue_or_publisher": text(source.get("venue_or_publisher"), 500) or None,
+                      "doi": text(source.get("doi"), 300) or None,
+                      "url": text(source.get("url"), 1000) or None,
+                      "file_id": (
+                          text(source.get("file_id"), 200)
+                          if text(source.get("file_id"), 200).startswith("FILE-")
+                          else None
+                      ),
+                      "section": text(source.get("section"), 300) or None,
+                      "page": source.get("page") if isinstance(source.get("page"), int) and source.get("page") > 0 else None,
+                      "evidence_summary": summary or "该来源已进入证据表，具体含义需人工复核。",
+                      "content_nature": "document_fact",
+                      "supports_claim_ids": claim_ids,
+                      "relation": relation,
+                      "relevance_score": source.get("relevance_score") if isinstance(source.get("relevance_score"), (int, float)) else None,
+                      "verification_status": text(source.get("verification_status"), 200) or "source_metadata_checked",
+                      "access_status": text(source.get("access_status"), 200) or "available_in_request",
+                      "created_by": AGENT_ID,
+                      "created_at": now
+                  })
+
+              questions = unique_strings(draft.get("research_questions"), 8, 1200)
+              if not questions:
+                  questions = unique_strings(context.get("focus_questions"), 8, 1200)
+              if not questions:
+                  fallback_question = text(context.get("user_query") or context.get("research_topic"), 1200)
+                  if fallback_question:
+                      questions = [fallback_question]
+              question_rows = [
+                  {
+                      "research_question_id": "RQ-AG01-%s-%02d" % (stamp, index),
+                      "question": item,
+                      "content_nature": "agent_suggestion",
+                      "confirmation_status": "pending_user"
+                  }
+                  for index, item in enumerate(questions[:8], start=1)
+              ]
+
+              method = draft.get("method_comparison")
+              if not isinstance(method, dict):
+                  method = {}
+              method = {
+                  "comparison_dimensions": as_list(method.get("comparison_dimensions"))[:12],
+                  "methods": as_list(method.get("methods"))[:12],
+                  "advantages": unique_strings(method.get("advantages"), 12, 1200),
+                  "limitations": unique_strings(method.get("limitations"), 12, 1200),
+                  "boundary": text(method.get("boundary"), 1800) or "仅限当前可用来源；需结合原文与实验条件复核。"
+              }
+              research_status = unique_strings(draft.get("research_status"), 16, 1600)
+              gaps = unique_strings(draft.get("research_gaps"), 12, 1600)
+              innovations = unique_strings(draft.get("candidate_innovations"), 10, 1600)
+              if not innovations:
+                  innovations = ["围绕当前研究问题补足证据、基线和可证伪评价条件后，再形成候选创新方案。"]
+              innovation_rows = [
+                  {
+                      "innovation_id": "INN-AG01-%s-%02d" % (stamp, index),
+                      "proposal": item,
+                      "content_nature": "agent_suggestion",
+                      "confirmation_status": "pending_user",
+                      "validation_required": True
+                  }
+                  for index, item in enumerate(innovations[:10], start=1)
+              ]
+
+              evidence_ids = [item["evidence_id"] for item in evidence]
+              artifact_ids = {
+                  "evidence": "ART-AG01-EVIDENCE-" + stamp,
+                  "method": "ART-AG01-METHOD-" + stamp,
+                  "status": "ART-AG01-STATUS-" + stamp,
+                  "questions": "ART-AG01-QUESTIONS-" + stamp,
+                  "innovations": "ART-AG01-INNOVATIONS-" + stamp
+              }
+              evidence_data = {
+                  "rows": evidence,
+                  "unverified_leads": as_list(bundle.get("unverified_leads"))[:12],
+                  "evidence_policy": bundle.get("evidence_policy") or {}
+              }
+              artifacts = [
+                  artifact(
+                      artifact_ids["evidence"], "literature_evidence_table", "文献证据表",
+                      "纳入%d条可定位证据；另有%d条待核验线索。" % (
+                          len(evidence), len(as_list(bundle.get("unverified_leads")))
+                      ),
+                      evidence_data, evidence_ids, now
+                  ),
+                  artifact(
+                      artifact_ids["method"], "method_comparison", "方法比较",
+                      "依据当前来源整理方法、优势、局限和适用边界。",
+                      method, evidence_ids, now
+                  ),
+                  artifact(
+                      artifact_ids["status"], "research_status_summary", "研究现状与空白",
+                      "研究现状与研究空白均受当前证据范围约束。",
+                      {"research_status": research_status, "research_gaps": gaps},
+                      evidence_ids, now
+                  ),
+                  artifact(
+                      artifact_ids["questions"], "research_question_set", "研究问题集",
+                      "形成%d个待用户确认的研究问题。" % len(question_rows),
+                      {"questions": question_rows}, evidence_ids, now
+                  ),
+                  artifact(
+                      artifact_ids["innovations"], "candidate_innovation_set", "候选创新集",
+                      "形成%d个待验证、待用户确认的候选创新。" % len(innovation_rows),
+                      {"innovations": innovation_rows}, [], now
+                  )
+              ]
+
+              memory_updates = []
+              base_version = max(safe_int(request.get("base_project_version"), 1), 1)
+              for row in question_rows:
+                  memory_updates.append({
+                      "update_id": "UPD-AG01-RQ-%s-%02d" % (stamp, len(memory_updates) + 1),
+                      "operation": "append",
+                      "target_collection": "research_questions",
+                      "target_object_id": row["research_question_id"],
+                      "base_project_version": base_version,
+                      "new_value": row,
+                      "reason": "保存AG01提出的待确认研究问题",
+                      "source_agent": AGENT_ID,
+                      "requires_confirmation": True,
+                      "confirmation_status": "pending_user",
+                      "created_at": now
+                  })
+              for row in innovation_rows:
+                  memory_updates.append({
+                      "update_id": "UPD-AG01-INN-%s-%02d" % (stamp, len(memory_updates) + 1),
+                      "operation": "append",
+                      "target_collection": "candidate_innovations",
+                      "target_object_id": row["innovation_id"],
+                      "base_project_version": base_version,
+                      "new_value": row,
+                      "reason": "保存AG01提出的待验证候选创新",
+                      "source_agent": AGENT_ID,
+                      "requires_confirmation": True,
+                      "confirmation_status": "pending_user",
+                      "created_at": now
+                  })
+
+              warnings = []
+              raw_bundle_warnings = []
+              try:
+                  raw_bundle_warnings = json.loads(str(bundle_warnings_json or "[]"))
+              except Exception:
+                  pass
+              for item in raw_bundle_warnings:
+                  if isinstance(item, dict):
+                      warnings.append(warning(
+                          text(item.get("warning_code"), 200) or "W_AG01_SOURCE_WARNING",
+                          text(item.get("message"), 1000) or "来源存在待复核项。",
+                          list(artifact_ids.values())
+                      ))
+              if not draft_ok:
+                  warnings.append(warning(
+                      "W_AG01_MODEL_OUTPUT_FALLBACK",
+                      "大模型输出无法解析，已返回由输入与可用来源机械构造的保守结果。",
+                      list(artifact_ids.values()),
+                      "检查模型节点输出并人工补充研究现状、方法比较和研究空白"
+                  ))
+              for item in unique_strings(draft.get("generation_warnings"), 10, 800):
+                  warnings.append(warning(
+                      "W_AG01_MODEL_GENERATION_NOTE",
+                      item,
+                      list(artifact_ids.values())
+                  ))
+              if not evidence:
+                  warnings.append(warning(
+                      "W_AG01_INSUFFICIENT_EVIDENCE",
+                      "当前没有可生成EvidenceItem的已定位来源，研究现状、空白和创新均只能作为待验证建议。",
+                      list(artifact_ids.values()),
+                      "上传可解析PDF，或完善KB03论文题名与定位元数据后重试"
+                  ))
+              warnings.append(warning(
+                  "W_AG01_HUMAN_REVIEW_REQUIRED",
+                  "研究问题、研究空白和候选创新需由用户结合原始文献确认。",
+                  [artifact_ids["questions"], artifact_ids["innovations"]],
+                  "确认后再进入AG02实验设计"
+              ))
+
+              status = "success" if (draft_ok and evidence and questions) else "partial_success"
+              if status == "success":
+                  summary = "AG01已完成证据准入、方法比较、研究现状、研究问题和候选创新整理，共纳入%d条可定位证据。" % len(evidence)
+                  citation_check = "passed"
+              else:
+                  summary = "AG01已返回可审阅的研究洞察草案，但证据或模型结构化输出不完整；当前结果需补证和人工确认。"
+                  citation_check = "insufficient_evidence" if not evidence else "partial"
+              summary_text = summary + " 本内容由AI辅助生成，仅供科研参考。"
+              eligible_count = len(source_map)
+              coverage = (float(len(evidence)) / eligible_count) if eligible_count else 0.0
+              response = {
+                  "schema_version": "1.0.0",
+                  "response_id": "RSP-AG01-" + stamp,
+                  "request_id": text(request.get("request_id"), 300) or "REQ-AG01-INVALID",
+                  "trace_id": text(request.get("trace_id"), 300) or "TRC-AG01-INVALID",
+                  "project_id": text(request.get("project_id"), 300) or "PRJ-AG01-INVALID",
+                  "base_project_version": base_version,
+                  "agent_id": AGENT_ID,
+                  "agent_version": AGENT_VERSION,
+                  "task_type": TASK_TYPE,
+                  "status": status,
+                  "summary_text": summary_text,
+                  "artifacts": artifacts,
+                  "evidence": evidence,
+                  "memory_updates": memory_updates,
+                  "warnings": warnings,
+                  "errors": [],
+                  "next_actions": [{
+                      "action_id": "ACT-AG01-CONFIRM-" + stamp,
+                      "label": "确认研究问题与候选创新后进入实验设计",
+                      "target_task_type": "experiment_design",
+                      "required_object_ids": [
+                          item["research_question_id"] for item in question_rows
+                      ] + [item["innovation_id"] for item in innovation_rows],
+                      "requires_user_confirmation": True
+                  }],
+                  "quality": {
+                      "schema_valid": bool(request_ok and context_ok and bundle_ok),
+                      "citation_check": citation_check,
+                      "evidence_coverage": min(max(coverage, 0.0), 1.0),
+                      "needs_human_review": True
+                  },
+                  "created_at": now
+              }
+              return {
+                  "response_json": compact(response),
+                  "summary_text": summary_text,
+                  "status": status
+              }
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
+      updatable: false
+  - id: node-variable::3ad58145-38b4-5c6f-bb67-e13c5b25b283
+    dragging: false
+    selected: false
+    width: 362
+    height: 74
+    position:
+      x: 4840
+      y: 120
+    positionAbsolute:
+      x: 4840
+      y: 120
+    type: 变量存储器
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: V01_STORE_SUCCESS
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 变量存储器
+        nodeType: 基础节点
+      inputs:
+      - id: f94859aa-a748-5898-a2b1-628f1f3bc2d7
+        name: ag01_response_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: response_json
+              id: 9f16e08a-841e-5b8a-b14c-fda7705a3959
+              nodeId: ifly-code::27c67373-eff0-5ff1-a7c4-394b6eb0ac12
+            contentErrMsg: ''
+        fileType: ''
+      - id: f1513fe4-6b40-589d-9c62-4603bce9dca0
+        name: ag01_summary_text
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: summary_text
+              id: 5c3d1946-a1c2-5c3d-9109-b3eb8c1bb199
+              nodeId: ifly-code::27c67373-eff0-5ff1-a7c4-394b6eb0ac12
+            contentErrMsg: ''
+        fileType: ''
+      - id: a078b0aa-16e6-5ae3-8a3d-0c272591dc26
+        name: ag01_status
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: status
+              id: 4fb28eaa-4ba3-529b-9fc3-15bcf39de0dc
+              nodeId: ifly-code::27c67373-eff0-5ff1-a7c4-394b6eb0ac12
+            contentErrMsg: ''
+        fileType: ''
+      outputs: [
+        ]
+      nodeParam:
+        uid: '21545866077'
+        method: set
+        appId: 12a0a7e2
+        flowId: '7483051260376670208'
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-node-variable.svg
+      description: 可以设定多个变量，用于长期保存数据，且持续生效和更新
+      updatable: false
+  - id: ifly-code::e6bf5007-3340-5e0d-8e18-b7d1331c76b4
+    dragging: false
+    selected: false
+    width: 362
+    height: 100
+    position:
+      x: 2200
+      y: 700
+    positionAbsolute:
+      x: 2200
+      y: 700
+    type: 代码
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: N90_PACKAGE_REQUEST_ERROR
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 代码
+        nodeType: 工具
+      inputs:
+      - id: 713fe5ab-3f44-54cd-972b-5526304f4a39
+        name: route
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: route
+              id: 3fcf770e-5a37-5e9c-9130-825d61076416
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: 706c9d06-fb28-58f7-9ba8-1a52b93c8482
+        name: errors_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: errors_json
+              id: cd90f9f2-9d47-53aa-a25d-4fe4b7e0dfcb
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: 3a430c8e-6a25-5c78-8e8f-84a982936ff4
+        name: questions_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: questions_json
+              id: 89b4a274-b5f6-5b8c-a6c3-b4f840ae8cdb
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: a93e3ec0-330f-5ef6-baee-2027cf699bea
+        name: request_id
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: request_id
+              id: 33728dc6-81f8-5985-8f05-1de0abd825b7
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: a9f2c194-4c6b-5c8e-afec-e6ce5a718612
+        name: trace_id
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: trace_id
+              id: a7245dd8-818e-5cb3-800b-e38fd9a53647
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: a75b425e-64b4-51b2-af65-00a81007470c
+        name: project_id
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: project_id
+              id: 1c15903a-8b43-5d4b-9c1a-e2f1be44a186
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      - id: 26288e3c-3631-5fbe-ac03-fcd2f902ad47
+        name: base_project_version
+        nameErrMsg: ''
+        schema:
+          type: integer
+          value:
+            type: ref
+            content:
+              name: base_project_version
+              id: 2f3e404e-fd28-5c5a-841a-0f8ed9bf6e6d
+              nodeId: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+            contentErrMsg: ''
+        fileType: ''
+      outputs:
+      - id: 8e61da04-a875-5dd5-9412-3941ffebd272
+        name: response_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: ebf135e0-c170-58bc-94bc-d4c4158d5433
+        name: summary_text
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      - id: 8a482a35-579a-5f41-9ea3-d23b86840840
+        name: status
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: false
+      nodeParam:
+        uid: '21545866077'
+        code: |
+          # -*- coding: utf-8 -*-
+          import json
+          from datetime import datetime, timezone
+
+
+          def text(value, limit=1000):
+              return str(value or "").strip()[:limit]
+
+
+          def safe_int(value):
+              try:
+                  return max(int(value), 1)
+              except Exception:
+                  return 1
+
+
+          def parse_list(value):
+              if isinstance(value, list):
+                  return value
+              try:
+                  parsed = json.loads(str(value or "[]"))
+                  return parsed if isinstance(parsed, list) else []
+              except Exception:
+                  return []
+
+
+          def main(route, errors_json, questions_json, request_id, trace_id, project_id, base_project_version):
+              now = datetime.now(timezone.utc)
+              stamp = now.strftime("%Y%m%d%H%M%S%f")
+              status = text(route, 100)
+              if status not in {"failed", "blocked", "need_user_input"}:
+                  status = "failed"
+              errors = []
+              allowed_codes = {
+                  "E100_INVALID_REQUEST", "E101_MISSING_REQUIRED_FIELD",
+                  "E102_SCHEMA_VALIDATION_FAILED", "E103_UNSUPPORTED_TASK_TYPE",
+                  "E500_SENSITIVE_DATA_REJECTED", "E501_OUT_OF_SCOPE"
+              }
+              for item in parse_list(errors_json):
+                  if not isinstance(item, dict):
+                      continue
+                  code = text(item.get("error_code"), 200)
+                  errors.append({
+                      "error_code": code if code in allowed_codes else "E100_INVALID_REQUEST",
+                      "message": text(item.get("message"), 1000) or "AG01请求未通过校验",
+                      "field": text(item.get("field"), 300) or None,
+                      "recoverable": bool(item.get("recoverable", True)),
+                      "suggested_action": text(item.get("suggested_action"), 1000) or "修正请求后重新调用AG01"
+                  })
+              if not errors:
+                  errors = [{
+                      "error_code": "E100_INVALID_REQUEST",
+                      "message": "AG01请求未通过输入校验",
+                      "field": "request_json",
+                      "recoverable": True,
+                      "suggested_action": "检查公共请求合同和必填字段"
+                  }]
+              summary = "AG01请求未通过输入校验，未进入知识库检索和研究洞察生成阶段。"
+              if status == "blocked":
+                  summary = "AG01请求因敏感数据标记被阻断，未进入检索和生成阶段。"
+              response = {
+                  "schema_version": "1.0.0",
+                  "response_id": "RSP-AG01-ERROR-" + stamp,
+                  "request_id": text(request_id, 300) or "REQ-AG01-INVALID",
+                  "trace_id": text(trace_id, 300) or "TRC-AG01-INVALID",
+                  "project_id": text(project_id, 300) or "PRJ-AG01-INVALID",
+                  "base_project_version": safe_int(base_project_version),
+                  "agent_id": "AG01_ResearchInsight",
+                  "agent_version": "0.3.0-dev",
+                  "task_type": "research_insight",
+                  "status": status,
+                  "summary_text": summary,
+                  "artifacts": [],
+                  "evidence": [],
+                  "memory_updates": [],
+                  "warnings": [],
+                  "errors": errors,
+                  "next_actions": [],
+                  "quality": {
+                      "schema_valid": True,
+                      "citation_check": "not_required",
+                      "evidence_coverage": None,
+                      "needs_human_review": True
+                  },
+                  "created_at": now.isoformat()
+              }
+              return {
+                  "response_json": json.dumps(response, ensure_ascii=False, separators=(",", ":")),
+                  "summary_text": summary,
+                  "status": status
+              }
+        appId: 12a0a7e2
+        codeErrMsg: ''
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-question.svg
+      description: 面向开发者提供代码开发能力，目前仅支持python语言，允许使用该节点已定义的变量作为参数传入，返回语句用于输出函数的结果
+      updatable: false
+  - id: node-variable::a7394b4d-70d5-5b5d-a733-849cba449e98
+    dragging: false
+    selected: false
+    width: 362
+    height: 74
+    position:
+      x: 2640
+      y: 700
+    positionAbsolute:
+      x: 2640
+      y: 700
+    type: 变量存储器
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: V02_STORE_ERROR
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 变量存储器
+        nodeType: 基础节点
+      inputs:
+      - id: 2de0ccd8-6e69-555e-a01d-ceab3fede8d1
+        name: ag01_response_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: response_json
+              id: 8e61da04-a875-5dd5-9412-3941ffebd272
+              nodeId: ifly-code::e6bf5007-3340-5e0d-8e18-b7d1331c76b4
+            contentErrMsg: ''
+        fileType: ''
+      - id: a26275c3-6dbd-505e-80e2-18d7503a7dd5
+        name: ag01_summary_text
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: summary_text
+              id: ebf135e0-c170-58bc-94bc-d4c4158d5433
+              nodeId: ifly-code::e6bf5007-3340-5e0d-8e18-b7d1331c76b4
+            contentErrMsg: ''
+        fileType: ''
+      - id: 45ba59ca-5a01-56c1-a963-3d0d58fa36a2
+        name: ag01_status
+        nameErrMsg: ''
+        schema:
+          type: string
+          value:
+            type: ref
+            content:
+              name: status
+              id: 8a482a35-579a-5f41-9ea3-d23b86840840
+              nodeId: ifly-code::e6bf5007-3340-5e0d-8e18-b7d1331c76b4
+            contentErrMsg: ''
+        fileType: ''
+      outputs: [
+        ]
+      nodeParam:
+        uid: '21545866077'
+        method: set
+        appId: 12a0a7e2
+        flowId: '7483051260376670208'
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-node-variable.svg
+      description: 可以设定多个变量，用于长期保存数据，且持续生效和更新
+      updatable: false
+  - id: node-variable::6d74e513-41f2-56e4-89b4-f75440bfe42a
+    dragging: false
+    selected: false
+    width: 362
+    height: 74
+    position:
+      x: 5280
+      y: 360
+    positionAbsolute:
+      x: 5280
+      y: 360
+    type: 变量存储器
+    data:
+      allowInputReference: true
+      allowOutputReference: true
+      label: V03_GET_FINAL_RESPONSE
+      labelEdit: false
+      references: [
+        ]
+      status: ''
+      nodeMeta:
+        aliasName: 变量存储器
+        nodeType: 基础节点
+      inputs: [
+        ]
+      outputs:
+      - id: c366eeef-02f4-5aa7-93ac-d6c3c0e603b8
+        name: ag01_response_json
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: true
+        refId: d7b49798-4def-5088-9b62-679fdf284d86
+      - id: 59661416-50c0-5680-9a98-7aacf004511f
+        name: ag01_summary_text
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: true
+        refId: e6d3cce7-ba8c-56eb-b137-4c0a7469b35c
+      - id: 713fb22b-7cc1-5a90-943f-b168aef1059b
+        name: ag01_status
+        nameErrMsg: ''
+        schema:
+          type: string
+          default: ''
+        required: true
+        refId: 9577a524-49eb-57dd-bcb9-c8470855f342
+      nodeParam:
+        uid: '21545866077'
+        method: get
+        appId: 12a0a7e2
+        flowId: '7483051260376670208'
+      icon: https://oss-beijing-m8.openstorage.cn/SparkBotProd/icon/icon-wrapper-node-variable.svg
+      description: 可以设定多个变量，用于长期保存数据，且持续生效和更新
+      updatable: false
+  edges:
+  - source: node-start::e3e7f6dd-5a11-595f-a6c9-eb6cae116563
+    target: ifly-code::9d92b351-a546-54cb-b199-94624942a96b
+    type: customEdge
+    id: edge::54bac5ce-b25e-5d40-bba1-c070dd33d33e
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: ifly-code::9d92b351-a546-54cb-b199-94624942a96b
+    target: node-variable::46fa7b1c-df2e-52ce-956d-d8a0f572e1dc
+    type: customEdge
+    id: edge::fb8ac8da-3569-5dd0-ab33-cb9ebf1fe4d5
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: node-variable::46fa7b1c-df2e-52ce-956d-d8a0f572e1dc
+    target: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+    type: customEdge
+    id: edge::88a0e907-5452-57fc-93a9-ea9cbc6468d2
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: ifly-code::f0d1f42b-389d-51cc-9048-7e735332cdcb
+    target: if-else::ad070bc8-abe1-50f2-be54-3524d2b51805
+    type: customEdge
+    id: edge::f06b189f-8d5b-5b8d-8258-9ded0bf3e305
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: if-else::ad070bc8-abe1-50f2-be54-3524d2b51805
+    sourceHandle: branch_one_of::29966a39-5541-542b-9161-c5f3022c4717
+    target: ifly-code::6d5d6154-a5e9-5a5a-823a-9ef2707152b6
+    type: customEdge
+    id: edge::ca7ad61e-563a-56ab-b23b-480ed8e2be30
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: if-else::ad070bc8-abe1-50f2-be54-3524d2b51805
+    sourceHandle: branch_one_of::88ebda6a-079e-58d3-8382-b15ee7cb2312
+    target: ifly-code::e6bf5007-3340-5e0d-8e18-b7d1331c76b4
+    type: customEdge
+    id: edge::316f2f3f-aaca-5448-aa97-def94654d40e
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: ifly-code::6d5d6154-a5e9-5a5a-823a-9ef2707152b6
+    target: knowledge-base::0f915f2b-0a6f-59ee-9321-8d7df80f2c51
+    type: customEdge
+    id: edge::9ef793d2-4792-56a1-8821-fa5f4a05df01
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: knowledge-base::0f915f2b-0a6f-59ee-9321-8d7df80f2c51
+    sourceHandle: normal_one_of::4d2da321-6607-5bf4-9876-c6023f3aeea5
+    target: knowledge-base::09232aa6-590c-5df8-8a30-5a85294568e4
+    type: customEdge
+    id: edge::fb2f76b0-3a3d-59a7-a69c-3cb3c1985d4c
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: knowledge-base::0f915f2b-0a6f-59ee-9321-8d7df80f2c51
+    sourceHandle: fail_one_of::9bdd27b4-b82b-5dc9-9b97-f21ba1da15ea
+    target: knowledge-base::09232aa6-590c-5df8-8a30-5a85294568e4
+    type: customEdge
+    id: edge::18c6e54a-b797-5f54-ae34-6934c76fcac8
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: knowledge-base::09232aa6-590c-5df8-8a30-5a85294568e4
+    sourceHandle: normal_one_of::a091e9da-0d7b-5459-a2af-ece044bfb79a
+    target: ifly-code::cd4a976a-7b68-5518-bafc-fce0ed70be3b
+    type: customEdge
+    id: edge::e1f1669c-2be0-5951-8147-e87df43eb1d6
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: knowledge-base::09232aa6-590c-5df8-8a30-5a85294568e4
+    sourceHandle: fail_one_of::8cba1ef2-2d0b-5511-88df-e2cbf83d20ce
+    target: ifly-code::cd4a976a-7b68-5518-bafc-fce0ed70be3b
+    type: customEdge
+    id: edge::14eeb36c-1190-5339-839e-d0cee079d4b2
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: ifly-code::cd4a976a-7b68-5518-bafc-fce0ed70be3b
+    target: spark-llm::e3d8c275-c2e7-5df4-be95-04d5449bea82
+    type: customEdge
+    id: edge::34eba1ac-de77-5003-8ef6-7f8a37e8d759
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: spark-llm::e3d8c275-c2e7-5df4-be95-04d5449bea82
+    sourceHandle: normal_one_of::4358a492-18c8-5253-8609-71707b80d5dd
+    target: ifly-code::27c67373-eff0-5ff1-a7c4-394b6eb0ac12
+    type: customEdge
+    id: edge::81fdf647-c627-5723-9c9b-4696e8b3ce29
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: spark-llm::e3d8c275-c2e7-5df4-be95-04d5449bea82
+    sourceHandle: fail_one_of::9a8d4742-caf9-5020-9279-9d296e3b3d72
+    target: ifly-code::27c67373-eff0-5ff1-a7c4-394b6eb0ac12
+    type: customEdge
+    id: edge::50c33013-5d3d-527d-ae75-053718648a6e
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: ifly-code::27c67373-eff0-5ff1-a7c4-394b6eb0ac12
+    target: node-variable::3ad58145-38b4-5c6f-bb67-e13c5b25b283
+    type: customEdge
+    id: edge::0d82e629-ad18-5fca-a72e-edbf5f045f5a
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: node-variable::3ad58145-38b4-5c6f-bb67-e13c5b25b283
+    target: node-variable::6d74e513-41f2-56e4-89b4-f75440bfe42a
+    type: customEdge
+    id: edge::48648474-ee8b-53fb-b5d1-d689d0a5f92a
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: ifly-code::e6bf5007-3340-5e0d-8e18-b7d1331c76b4
+    target: node-variable::a7394b4d-70d5-5b5d-a733-849cba449e98
+    type: customEdge
+    id: edge::16a01e0a-4470-526e-886d-cf212e29a76b
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: node-variable::a7394b4d-70d5-5b5d-a733-849cba449e98
+    target: node-variable::6d74e513-41f2-56e4-89b4-f75440bfe42a
+    type: customEdge
+    id: edge::23b14557-2c39-5e0a-93c0-b2ba0407608b
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve
+  - source: node-variable::6d74e513-41f2-56e4-89b4-f75440bfe42a
+    target: node-end::c9eb39ff-6c9e-5745-be20-54ff09ce4b2c
+    type: customEdge
+    id: edge::1f0aed62-ead6-5722-92b9-1379906d2482
+    markerEnd:
+      color: '#6356EA'
+      type: arrow
+    data:
+      edgeType: curve

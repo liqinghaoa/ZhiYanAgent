@@ -1,0 +1,121 @@
+{
+  "scope": "offline builders + exported validators + temporary SQLite",
+  "provider_calls": 0,
+  "observations": [
+    {
+      "id": "AG02_EMPTY_DATA",
+      "expected_after_refactor": "need_user_input before provider call",
+      "dataset_conditions": {
+        "user_provided_conditions": []
+      },
+      "local_preparation_status": "need_user_input",
+      "local_questions": [
+        {
+          "field": "research_question",
+          "label": "研究问题或已确认创新点",
+          "placeholder": "请写明需要验证的具体问题"
+        },
+        {
+          "field": "dataset_conditions",
+          "label": "数据条件",
+          "placeholder": "例如：数据集、样本量、划分和脱敏要求"
+        },
+        {
+          "field": "baselines",
+          "label": "比较基线",
+          "placeholder": "例如：UNet、nnU-Net、Swin-UNet"
+        },
+        {
+          "field": "metrics",
+          "label": "评价指标",
+          "placeholder": "例如：Dice、HD95、推理时间"
+        },
+        {
+          "field": "resource_constraints",
+          "label": "资源约束",
+          "placeholder": "例如：单张 24GB GPU、训练时长限制"
+        }
+      ],
+      "workflow_gate": {
+        "route": "success",
+        "request_status": null,
+        "errors": [],
+        "questions": []
+      }
+    },
+    {
+      "id": "AG03_DIRECT_FIELDS",
+      "expected_after_refactor": "local readiness questions before provider call; complete descriptive input passes the exported validator",
+      "empty_request_local_preparation_status": "need_user_input",
+      "empty_request_local_questions": [
+        {
+          "field": "structured_results",
+          "label": "结构化实验结果",
+          "placeholder": "提供至少一条含 experiment_id、metric_name 和 value 的 JSON 结果"
+        },
+        {
+          "field": "metrics",
+          "label": "评价指标或已确认指标对象",
+          "placeholder": "例如：Dice、Accuracy、F1"
+        },
+        {
+          "field": "hypothesis",
+          "label": "研究假设或已确认假设对象",
+          "placeholder": "例如：改进方法的 Dice 高于基线"
+        },
+        {
+          "field": "experiment_plan",
+          "label": "实验方案或已确认方案对象",
+          "placeholder": "说明分组、比较方式和统计设计"
+        }
+      ],
+      "complete_descriptive_workflow_gate": {
+        "route": null,
+        "request_status": "success",
+        "errors": [],
+        "questions": []
+      }
+    },
+    {
+      "id": "AG03_OPTIONAL_HYPOTHESIS",
+      "expected_after_refactor": "descriptive mode succeeds without a hypothesis",
+      "workflow_gate": {
+        "route": null,
+        "request_status": "success",
+        "errors": [],
+        "questions": []
+      }
+    },
+    {
+      "id": "AG04_INSTRUCTION_AS_CONCLUSION",
+      "expected_after_refactor": "need_user_input with no fabricated source object",
+      "local_preparation_status": "need_user_input",
+      "source": null,
+      "workflow_gate": {
+        "route": null,
+        "request_status": "need_user_input",
+        "errors": [],
+        "questions": [
+          {
+            "field": "source_objects",
+            "label": "已确认的结果、结论或来源材料",
+            "placeholder": "请在 ProjectMemory 选择已确认对象；R3 完成后也可选择已上传文件。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "SELECTED_BODY_IN_EXECUTION_CONTEXT",
+      "expected_after_refactor": "selected confirmed object body is present only in AgentExecutionContext",
+      "sentinel_present": true,
+      "source_object_ids_present": true,
+      "evidence_ids_present": true
+    },
+    {
+      "id": "WRITE_TRANSACTION_HELD",
+      "expected_after_refactor": "second write succeeds during provider execution",
+      "second_chat_write_locked": true,
+      "note": "The temporary SQLite timeout is 0.1 seconds; this proves the transaction mechanism, not production load capacity."
+    }
+  ]
+}

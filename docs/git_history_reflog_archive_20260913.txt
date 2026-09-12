@@ -1,0 +1,33 @@
+0000000000000000000000000000000000000000 fb46fcef8c3dae0d059c1c2d3e2456729cd37574 Li Qinghao <1692493426@qq.com> 1787851379 +0800	commit (initial): 项目初始化
+fb46fcef8c3dae0d059c1c2d3e2456729cd37574 0000000000000000000000000000000000000000 Li Qinghao <1692493426@qq.com> 1787851496 +0800	Branch: renamed refs/heads/master to refs/heads/main
+0000000000000000000000000000000000000000 fb46fcef8c3dae0d059c1c2d3e2456729cd37574 Li Qinghao <1692493426@qq.com> 1787851496 +0800	Branch: renamed refs/heads/master to refs/heads/main
+fb46fcef8c3dae0d059c1c2d3e2456729cd37574 5939489c58f922b03cce39ec1162d0f0307111f0 Li Qinghao <1692493426@qq.com> 1787880210 +0800	commit: 初始化项目结构
+5939489c58f922b03cce39ec1162d0f0307111f0 ad88426fe7ef38c5bc1de66b8082812b212d4ee4 Li Qinghao <1692493426@qq.com> 1787888529 +0800	commit: chore(p0): freeze secure runtime baseline and ag01 api gate
+ad88426fe7ef38c5bc1de66b8082812b212d4ee4 bb1eeb2ac673aab97770cc0f3b6724fe0aa5062d Li Qinghao <1692493426@qq.com> 1787891632 +0800	commit: feat(p1): add application bootstrap and public contract schemas
+bb1eeb2ac673aab97770cc0f3b6724fe0aa5062d 03710d49bbd8de9ba5638d05cc514e0e3ac73278 Li Qinghao <1692493426@qq.com> 1787892108 +0800	commit: feat(p1): add sqlite persistence and alembic foundation
+03710d49bbd8de9ba5638d05cc514e0e3ac73278 5a222887612c5826e7dceae731db3d50f64562b7 Li Qinghao <1692493426@qq.com> 1787898039 +0800	commit: feat(p2): add projectmemory schema and nullable initial fields
+5a222887612c5826e7dceae731db3d50f64562b7 8907b56ae419bb706f7a0866534619ab0a5965fa Li Qinghao <1692493426@qq.com> 1787898468 +0800	commit: feat(p2): add project lifecycle repository
+8907b56ae419bb706f7a0866534619ab0a5965fa 805c04abd16e19781ebb4f29764e58287baa364e Li Qinghao <1692493426@qq.com> 1787898963 +0800	commit: feat(p2): add pending memory update staging
+805c04abd16e19781ebb4f29764e58287baa364e 3ceade85b47b0ebdf5890a6913d346a15108c84f Li Qinghao <1692493426@qq.com> 1787899512 +0800	commit: feat(p2): add transactional pending update decisions
+3ceade85b47b0ebdf5890a6913d346a15108c84f 61244dd136a050a7b717160999e5cda93824ccad Li Qinghao <1692493426@qq.com> 1787900182 +0800	commit: feat(p2): add project memory review and completion regression
+61244dd136a050a7b717160999e5cda93824ccad ff722f3031c5643a8e466460d5c4c2ec11ad6d4d Li Qinghao <1692493426@qq.com> 1787900609 +0800	commit: feat(p3): add deterministic ag00 routing policy
+ff722f3031c5643a8e466460d5c4c2ec11ad6d4d cb476cb81e209dd5cafd2f1c186a9b386135a0de Li Qinghao <1692493426@qq.com> 1787901143 +0800	commit: feat(p3): add session-aware project context resolution
+cb476cb81e209dd5cafd2f1c186a9b386135a0de 29deb809da4a12dcd3026446a62acfad14db9e76 Li Qinghao <1692493426@qq.com> 1787901630 +0800	commit: feat(p3): add versioned project profile updates
+29deb809da4a12dcd3026446a62acfad14db9e76 250f1d02ef830d639e0c7fdd537b321bc7f3ada7 Li Qinghao <1692493426@qq.com> 1787902380 +0800	commit: feat(p4): prepare validated AG01 requests
+250f1d02ef830d639e0c7fdd537b321bc7f3ada7 c329c84aeddd7c5a4691144a0eb60088074d2e75 Li Qinghao <1692493426@qq.com> 1787909784 +0800	commit: feat(p4): add Xingchen AG01 HTTP adapter
+c329c84aeddd7c5a4691144a0eb60088074d2e75 9d12c788de4006b654d6f8afd0c8c315e35e954e Li Qinghao <1692493426@qq.com> 1787938991 +0800	commit: test(p4): verify real AG01 integration
+9d12c788de4006b654d6f8afd0c8c315e35e954e 0ffe82a0587e537008ea73fdb6d7ba852ba25e6e Li Qinghao <1692493426@qq.com> 1787939963 +0800	commit: feat(p4): persist AG01 traces and staged updates
+0ffe82a0587e537008ea73fdb6d7ba852ba25e6e 44eff8e3023693467aacb56270f1ca2d2335ebf0 Li Qinghao <1692493426@qq.com> 1787940706 +0800	commit: test(p4): verify real AG01 execution trace
+44eff8e3023693467aacb56270f1ca2d2335ebf0 bb4256c9570e495c3e4d6216d719891dfab91ecc Li Qinghao <1692493426@qq.com> 1787941300 +0800	commit: feat(p5): add project web entry and API
+bb4256c9570e495c3e4d6216d719891dfab91ecc 6c628c1f76f1897c714ed543a45c7b7a4ff3acff Li Qinghao <1692493426@qq.com> 1787968902 +0800	commit: feat(p5): add web research insight execution
+6c628c1f76f1897c714ed543a45c7b7a4ff3acff b902099e81f9c44bb1f89738dd1e42e2aac8c010 Li Qinghao <1692493426@qq.com> 1787969495 +0800	commit: feat(p5): add web pending update decisions
+b902099e81f9c44bb1f89738dd1e42e2aac8c010 81333dec7667734258bd1f8ee807b38c30517043 Li Qinghao <1692493426@qq.com> 1787969838 +0800	commit: test(p6): record AG02 API gate result
+81333dec7667734258bd1f8ee807b38c30517043 0d3cdc6bb7323daadac5431e71a5e5757a10954f Li Qinghao <1692493426@qq.com> 1787970205 +0800	commit: test(p6): record AG03 API gate result
+0d3cdc6bb7323daadac5431e71a5e5757a10954f 9045638bbe2e06e5297d4aabfaab563992f6db5f Li Qinghao <1692493426@qq.com> 1787970776 +0800	commit: test(p6): record AG02-AG04 API gate results
+9045638bbe2e06e5297d4aabfaab563992f6db5f 91c7a6077e91af9bba19a853e53a0d6a416623cf Li Qinghao <1692493426@qq.com> 1788262291 +0800	commit: AG02-AG04最低要求成功，AG01需修改.
+91c7a6077e91af9bba19a853e53a0d6a416623cf ce09ac33985467b7008d8eae2986187db34c9ca4 Li Qinghao <1692493426@qq.com> 1788348364 +0800	commit: p1-p7阶段已完成，下一步开始p7阶段。
+ce09ac33985467b7008d8eae2986187db34c9ca4 674cdca87eb73f7810249b9e1f93229da896956f Li Qinghao <1692493426@qq.com> 1788410795 +0800	commit: 已部署成功，下一步是优化网页系统
+674cdca87eb73f7810249b9e1f93229da896956f 4c793dab228577b5e931cde0eb72822d666a96af Li Qinghao <1692493426@qq.com> 1788492494 +0800	commit: 下一步重构编排层与会话层
+4c793dab228577b5e931cde0eb72822d666a96af 801781e34e27ca54876d766d2b1115b619e1b5ed Li Qinghao <1692493426@qq.com> 1788518826 +0800	commit: 9.4完善，下一步是清楚冗余文件
+801781e34e27ca54876d766d2b1115b619e1b5ed 2f3624f79f5a19b376dee5ee3916b30b974f068c Li Qinghao <1692493426@qq.com> 1789113923 +0800	commit: 9.5完善：P001后台运行交互反馈修复，同步R4/R5工程与文档
+0000000000000000000000000000000000000000 605ba68c20cc3b898c4f8f3c3805bb2a2ecb0003 Li Qinghao <1692493426@qq.com> 1789237238 +0800	commit (initial): 初始提交：智研工坊 ZhiYanAgent（含三轮修复后的当前状态）

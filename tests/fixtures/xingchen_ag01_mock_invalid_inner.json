@@ -1,0 +1,15 @@
+{
+  "code": 0,
+  "choices": [
+    {
+      "delta": {
+        "content": {
+          "response_id": "RSP-MOCK-INVALID-0001",
+          "request_id": "REQ-MOCK-0001",
+          "agent_id": "AG01_ResearchInsight",
+          "status": "success"
+        }
+      }
+    }
+  ]
+}

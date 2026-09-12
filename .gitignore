@@ -1,0 +1,37 @@
+﻿# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local application data
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/raw_api_responses/
+data/uploads/*
+!data/uploads/.gitkeep
+
+# IDE and operating-system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Sensitive local API material
+api_inform.md
+*_local.py
+*.pem
+*.key
+
+# Temporary run artifacts (2026-09-13 补充)
+.tmp_*
+*.egg-info/
+data/*.log

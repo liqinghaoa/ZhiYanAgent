@@ -1,0 +1,106 @@
+{
+  "scope": "offline builders + exported validators + temporary SQLite",
+  "provider_calls": 0,
+  "observations": [
+    {
+      "id": "AG02_EMPTY_DATA",
+      "expected_after_refactor": "need_user_input before provider call",
+      "dataset_conditions": {
+        "user_provided_conditions": []
+      },
+      "workflow_gate": {
+        "route": "success",
+        "request_status": null,
+        "errors": [],
+        "questions": []
+      }
+    },
+    {
+      "id": "AG03_DIRECT_FIELDS",
+      "expected_after_refactor": "local readiness questions before provider call",
+      "workflow_gate": {
+        "route": null,
+        "request_status": "need_user_input",
+        "errors": [
+          {
+            "error_code": "E101_MISSING_REQUIRED_FIELD",
+            "message": "至少需要一个研究假设ID",
+            "field": "payload.hypothesis_ids",
+            "recoverable": true,
+            "suggested_action": "由AG00读取已确认的AG02研究假设"
+          },
+          {
+            "error_code": "E101_MISSING_REQUIRED_FIELD",
+            "message": "缺少对应实验方案ID",
+            "field": "payload.experiment_plan_id",
+            "recoverable": true,
+            "suggested_action": "由AG00读取用户已确认的实验方案"
+          },
+          {
+            "error_code": "E101_MISSING_REQUIRED_FIELD",
+            "message": "需要结果文件或结构化实验结果",
+            "field": "payload.result_file_refs|payload.structured_results",
+            "recoverable": true,
+            "suggested_action": "上传结果文件或提供structured_results"
+          },
+          {
+            "error_code": "E101_MISSING_REQUIRED_FIELD",
+            "message": "缺少评价指标ID",
+            "field": "payload.metric_ids",
+            "recoverable": true,
+            "suggested_action": "由AG00读取AG02生成的评价指标定义"
+          }
+        ],
+        "questions": []
+      }
+    },
+    {
+      "id": "AG03_OPTIONAL_HYPOTHESIS",
+      "expected_after_refactor": "descriptive mode succeeds without a hypothesis",
+      "workflow_gate": {
+        "route": null,
+        "request_status": "need_user_input",
+        "errors": [
+          {
+            "error_code": "E101_MISSING_REQUIRED_FIELD",
+            "message": "至少需要一个研究假设ID",
+            "field": "payload.hypothesis_ids",
+            "recoverable": true,
+            "suggested_action": "由AG00读取已确认的AG02研究假设"
+          }
+        ],
+        "questions": []
+      }
+    },
+    {
+      "id": "AG04_INSTRUCTION_AS_CONCLUSION",
+      "expected_after_refactor": "need_user_input with no fabricated source object",
+      "source": {
+        "conclusion_id": "CON-CHAT-D16708B2DDA5",
+        "statement": "请帮我撰写论文结果部分",
+        "object_status": "user_confirmed",
+        "confirmation_status": "user_confirmed",
+        "content_nature": "user_input",
+        "demo_only": false,
+        "temporary_for_this_request": true
+      },
+      "workflow_gate": {
+        "route": null,
+        "request_status": "success",
+        "errors": [],
+        "questions": []
+      }
+    },
+    {
+      "id": "SELECTED_BODY_MISSING",
+      "expected_after_refactor": "selected confirmed object body is present",
+      "sentinel_present": false
+    },
+    {
+      "id": "WRITE_TRANSACTION_HELD",
+      "expected_after_refactor": "second write succeeds during provider execution",
+      "second_chat_write_locked": true,
+      "note": "The temporary SQLite timeout is 0.1 seconds; this proves the transaction mechanism, not production load capacity."
+    }
+  ]
+}
