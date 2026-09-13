@@ -3323,6 +3323,31 @@
   // P040：使用指南入口——占位骨架模态，后续填充正式文档。
   byId("guide-button").addEventListener("click", openGuideModal);
 
+  // P040 升级：使用指南弹窗——读取本地托管文档渲染全文，目录自动生成并支持章节跳转；
+  // 文档加载失败时降级为原占位骨架。
+  const GUIDE_DOC_URL = "/static/guide/USER_GUIDE_zh-CN.md";
+  function renderGuideFallback(panel) {
+    const sections = [
+      ["快速开始", "新建项目 → 填写项目资料 → 上传文献 → 在对应 Agent 中用自然语言描述任务。"],
+      ["三案例演示流程", "案例 A：研究洞察 → 实验设计 → 结果验证 → 学术产出；案例 B/C 的分步操作说明。"],
+      ["ProjectMemory 与证据链", "待确认建议 → 用户确认 → 项目知识 → 可引用/可作废；每条结论可溯源到 FILE-* 与页码。"],
+      ["常见问题", "Agent 与 Spark 的路由分工、公式渲染、产物导出与失败重试等使用问题。"],
+    ];
+    sections.forEach(([title, hint]) => {
+      const section = document.createElement("section");
+      section.className = "guide-section";
+      const h3 = document.createElement("h3");
+      h3.textContent = title;
+      const placeholder = document.createElement("p");
+      placeholder.className = "guide-placeholder";
+      placeholder.textContent = "内容建设中";
+      const hintLine = document.createElement("p");
+      hintLine.className = "guide-hint";
+      hintLine.textContent = hint;
+      section.append(h3, placeholder, hintLine);
+      panel.append(section);
+    });
+  }
   function openGuideModal() {
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop evidence-panel-backdrop";
@@ -3345,29 +3370,52 @@
     close.addEventListener("click", () => backdrop.remove());
     header.append(headingBox, close);
     panel.append(header);
-    const sections = [
-      ["快速开始", "新建项目 → 填写项目资料 → 上传文献 → 在对应 Agent 中用自然语言描述任务。"],
-      ["三案例演示流程", "案例 A：研究洞察 → 实验设计 → 结果验证 → 学术产出；案例 B/C 的分步操作说明。"],
-      ["ProjectMemory 与证据链", "待确认建议 → 用户确认 → 项目知识 → 可引用/可作废；每条结论可溯源到 FILE-* 与页码。"],
-      ["常见问题", "Agent 与 Spark 的路由分工、公式渲染、产物导出与失败重试等使用问题。"],
-    ];
-    sections.forEach(([title, hint]) => {
-      const section = document.createElement("section");
-      section.className = "guide-section";
-      const h3 = document.createElement("h3");
-      h3.textContent = title;
-      const placeholder = document.createElement("p");
-      placeholder.className = "guide-placeholder";
-      placeholder.textContent = "内容建设中";
-      const hintLine = document.createElement("p");
-      hintLine.className = "guide-hint";
-      hintLine.textContent = hint;
-      section.append(h3, placeholder, hintLine);
-      panel.append(section);
-    });
+    const body = document.createElement("div");
+    body.className = "guide-body";
+    const nav = document.createElement("nav");
+    nav.className = "guide-nav";
+    nav.setAttribute("aria-label", "指南目录");
+    const content = document.createElement("div");
+    content.className = "guide-content typed-content";
+    const loading = document.createElement("p");
+    loading.className = "guide-hint";
+    loading.textContent = "正在加载指南内容…";
+    content.append(loading);
+    body.append(nav, content);
+    panel.append(body);
     backdrop.append(panel);
     backdrop.addEventListener("click", (event) => { if (event.target === backdrop) backdrop.remove(); });
     document.body.append(backdrop);
+    fetch(GUIDE_DOC_URL)
+      .then((response) => { if (!response.ok) throw new Error("HTTP " + response.status); return response.text(); })
+      .then((markdown) => {
+        content.innerHTML = renderRichMarkdown(markdown);
+        const headings = content.querySelectorAll("h1, h2");
+        const navList = document.createElement("ol");
+        navList.className = "guide-nav-list";
+        headings.forEach((heading, index) => {
+          heading.id = "guide-sec-" + index;
+          const item = document.createElement("li");
+          const link = document.createElement("a");
+          link.href = "#guide-sec-" + index;
+          link.textContent = heading.textContent;
+          link.addEventListener("click", (event) => {
+            event.preventDefault();
+            nav.querySelectorAll(".guide-nav-active").forEach((node) => node.classList.remove("guide-nav-active"));
+            item.classList.add("guide-nav-active");
+            heading.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+          item.append(link);
+          navList.append(item);
+        });
+        nav.append(navList);
+        loading.remove();
+      })
+      .catch((_error) => {
+        content.innerHTML = "";
+        nav.innerHTML = "";
+        renderGuideFallback(panel);
+      });
   }
   byId("logout-cancel").addEventListener("click", () => byId("logout-modal").classList.add("hidden"));
   byId("logout-confirm").addEventListener("click", async () => { document.body.classList.add("signed-out"); await requestJson("/api/auth/logout", { method: "POST" }).catch(() => null); window.setTimeout(() => window.location.assign("/login"), 220); });
