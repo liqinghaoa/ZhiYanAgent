@@ -18,13 +18,20 @@ def create_database_engine(database_url: str) -> Engine:
     if url.get_backend_name() != "sqlite":
         raise ValueError("Only SQLite is supported by the current persistence baseline.")
 
-    engine = create_engine(database_url, connect_args={"check_same_thread": False})
+    engine = create_engine(database_url, connect_args={"check_same_thread": False, "timeout": 5})
 
     @event.listens_for(engine, "connect")
-    def enable_sqlite_foreign_keys(dbapi_connection: object, _connection_record: object) -> None:
+    def configure_sqlite_connection(dbapi_connection: object, _connection_record: object) -> None:
+        """SQLite 连接级配置：外键、WAL 日志、写冲突等待——多用户并发基线。"""
         cursor = dbapi_connection.cursor()  # type: ignore[union-attr]
         try:
             cursor.execute("PRAGMA foreign_keys=ON")
+            # 多用户并发基线：WAL 允许"读不阻塞写、写不阻塞读"；busy_timeout 让写锁
+            # 冲突等待 5 秒而非直接报 database is locked；synchronous=NORMAL 在 WAL
+            # 下兼顾性能与崩溃安全。journal_mode=WAL 为数据库级持久设置，重复执行幂等。
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            cursor.execute("PRAGMA synchronous=NORMAL")
         finally:
             cursor.close()
 
