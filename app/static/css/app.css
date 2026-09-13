@@ -168,3 +168,7 @@
 .guide-content h3{font-size:14px;margin-top:14px}
 .guide-content pre{max-height:340px}
 .guide-content .guide-placeholder{margin:0 0 4px}
+
+/* P055：顶部 toast 自动清除淡出 */
+.result-message{transition:opacity .3s ease,transform .3s ease}
+.result-message.toast-fading{opacity:0;transform:translateY(-4px)}

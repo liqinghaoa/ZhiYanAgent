@@ -97,9 +97,29 @@
   const byId = (id) => document.getElementById(id);
   const message = byId("result-message");
 
+  let messageToastTimer = null;
+
+  // P055：清空顶部提示（切换会话入口与新消息触发时调用）。
+  function clearMessageToast() {
+    if (messageToastTimer) { window.clearTimeout(messageToastTimer); messageToastTimer = null; }
+    message.classList.remove("toast-fading");
+    message.textContent = "";
+  }
+
   function showMessage(text, isError = false) {
+    // P055：toast 自动清除——普通提示 5 秒、错误 12 秒；新消息先清旧 timer，连续触发以最后一条为准。
+    if (messageToastTimer) { window.clearTimeout(messageToastTimer); messageToastTimer = null; }
+    message.classList.remove("toast-fading");
     message.textContent = text;
     message.classList.toggle("error", isError);
+    messageToastTimer = window.setTimeout(() => {
+      message.classList.add("toast-fading");
+      messageToastTimer = window.setTimeout(() => {
+        message.textContent = "";
+        message.classList.remove("toast-fading", "error");
+        messageToastTimer = null;
+      }, 300);
+    }, isError ? 12000 : 5000);
   }
 
   function formatElapsed(seconds) {
@@ -2038,6 +2058,7 @@
     }
   }
   async function openProjectChat(projectId, task = null) {
+    clearMessageToast(); // P055：切换会话清空残留提示
     chatState.projectId = projectId;
     chatState.taskId = task?.task_id || null;
     chatState.chatId = null;
@@ -2632,6 +2653,7 @@
     });
   }
   function openChatById(chatId, projectId = null) {
+    clearMessageToast(); // P055：切换会话清空残留提示
     // P007：服务端 Chat 的本地切换入口（替代 window.location.assign 整页导航）。
     // 兼作 popstate 与首次进入 ?chat= URL 的恢复逻辑。
     chatState.chatId = chatId;
@@ -2748,6 +2770,7 @@
     applyActiveHighlight();
   }
   function openNonProjectChat(chat) {
+    clearMessageToast(); // P055：切换会话清空残留提示
     state.project = null; chatState.projectId = null; chatState.taskId = null; chatState.chatId = chat.chatId || null; chatState.nonProjectId = chat.id; chatState.agentKey = chat.agentKey || "ag01";
     history.pushState({}, "", "/?chat=" + encodeURIComponent(chat.id)); byId("chat-title").textContent = chat.title; updateChatHeader(); chatMessages.replaceChildren();
     if (!(chat.messages || []).length) restoreWelcome();
@@ -3280,6 +3303,7 @@
     bindWelcomeCards();
   }
   function startBlankChat(projectId = null) {
+    clearMessageToast(); // P055：切换会话清空残留提示
     chatState.projectId = projectId;
     chatState.taskId = null;
     chatState.chatId = null;
