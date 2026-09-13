@@ -98,6 +98,13 @@ class XingchenAg01Client:
         self._sleep = sleep
         self._monotonic = monotonic
         self._timer_factory = timer_factory
+        # F1：流式过程文本的转发槽。默认 None（同步路径零影响）；流式端点在执行前
+        # 通过 set_stream_sink 注入回调，_invoke_streaming 每解码一帧即推送一次增量。
+        self._stream_sink: Callable[[str], None] | None = None
+
+    def set_stream_sink(self, sink: Callable[[str], None] | None) -> None:
+        """Attach (or detach with None) a callback that receives process text deltas."""
+        self._stream_sink = sink
 
     def invoke(self, agent_request: AgentRequest) -> XingchenAg01CallResult:
         """Perform one workflow execution; async result polling never re-submits it."""
@@ -347,6 +354,30 @@ class XingchenAg01Client:
                         suggested_action="Check workflow availability before trying again.",
                         http_status=response.status_code,
                     )
+                content_type = str(response.headers.get("content-type") or "")
+                if "text/event-stream" not in content_type:
+                    # F1 优雅回退：未开启 streamOutput 的工作流对 stream=True 请求返回
+                    # 完整 JSON 信封而非事件流。此时一次性解析（等价于"等完整响应再
+                    # 展示"），不视为错误，也不产生增量帧。
+                    outer_response = _decode_outer_response(response)
+                    captured_response = None
+                    if isinstance(outer_response, dict):
+                        candidate_json = _find_agent_response_json(outer_response)
+                        if candidate_json is not None:
+                            try:
+                                captured_response = AgentResponse.model_validate_json(candidate_json)
+                            except ValueError:
+                                captured_response = None
+                    if captured_response is not None:
+                        return self._validated_agent_response(
+                            agent_request,
+                            captured_response,
+                            http_status=response.status_code,
+                        )
+                    return _schema_failure(
+                        XingchenFailureCategory.AGENT_RESPONSE_MISSING,
+                        http_status=response.status_code,
+                    )
                 for line in response.iter_lines():
                     if timed_out.is_set() or (deadline is not None and self._monotonic() >= deadline):
                         return _failure(
@@ -361,6 +392,14 @@ class XingchenAg01Client:
                     outer_response = _decode_sse_frame(line)
                     if outer_response is None:
                         continue
+                    if self._stream_sink is not None:
+                        delta = _extract_text_delta(outer_response)
+                        if delta:
+                            try:
+                                self._stream_sink(delta)
+                            except Exception:
+                                # 转发失败绝不影响执行与终态落库。
+                                self._stream_sink = None
                     if outer_response is _INVALID_SSE_FRAME:
                         return _schema_failure(
                             XingchenFailureCategory.OUTER_JSON_INVALID,
@@ -632,6 +671,25 @@ def _stream_finish_reason(outer_response: Any) -> str | None:
         if isinstance(finish_reason, str):
             return finish_reason
     return None
+
+
+def _extract_text_delta(outer_response: Any) -> str:
+    """F1：Extract the incremental process text of one SSE frame (OpenAI-style choices)."""
+    if not isinstance(outer_response, dict):
+        return ""
+    choices = outer_response.get("choices")
+    if not isinstance(choices, list):
+        return ""
+    parts: list[str] = []
+    for choice in choices:
+        if not isinstance(choice, dict):
+            continue
+        delta = choice.get("delta")
+        if isinstance(delta, dict):
+            text = delta.get("content")
+            if isinstance(text, str) and text:
+                parts.append(text)
+    return "".join(parts)
 
 
 def _decode_outer_response(response: httpx.Response) -> Any | None:

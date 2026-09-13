@@ -766,7 +766,9 @@ class ProjectMemoryRepository:
         source = self._owned_agent_run(run_id, owner_user_id)
         if source is None:
             return None
-        if source.status not in {"failed", "cancelled"} or not isinstance(source.request_snapshot_json, dict):
+        # F4：need_user_input 也可重试——其 request_snapshot_json 保存的是部分输入快照
+        # （partial_input），由调用方（chat 重试端点）识别并重新走"准备 + 执行"链路。
+        if source.status not in {"failed", "cancelled", "need_user_input"} or not isinstance(source.request_snapshot_json, dict):
             raise ValueError("run_is_not_retryable")
         request_snapshot = deepcopy(source.request_snapshot_json)
         # A retry is a new external execution and therefore needs fresh
@@ -785,6 +787,44 @@ class ProjectMemoryRepository:
         self._session.add(record)
         self._session.flush()
         return self._to_agent_run(record)
+
+    def get_object_for_inspection(self, project_id: str, object_id: str) -> dict[str, Any] | None:
+        """F3：Return one object in any status for the evidence panel (no confirmation gating)."""
+        record = self._session.scalar(
+            select(ProjectObject).where(
+                ProjectObject.project_id == project_id,
+                ProjectObject.object_id == object_id,
+                ProjectObject.object_collection != "version_history",
+            )
+        )
+        if record is None:
+            return None
+        return {
+            "object_id": record.object_id,
+            "object_collection": record.object_collection,
+            "object_type": record.object_type,
+            "object_status": record.object_status,
+            "confirmation_status": record.confirmation_status,
+            "object_json": deepcopy(record.object_json) if isinstance(record.object_json, dict) else {},
+        }
+
+    def get_assistant_payload_by_run(self, run_id: str, owner_user_id: int) -> dict[str, Any] | None:
+        """F2：Return the persisted assistant display_result (artifacts payload) of one owned run."""
+        statement = (
+            select(ChatMessage)
+            .join(Chat, Chat.chat_id == ChatMessage.chat_id)
+            .where(
+                ChatMessage.agent_run_id == run_id,
+                ChatMessage.role == "assistant",
+                Chat.owner_user_id == owner_user_id,
+            )
+            .order_by(ChatMessage.sequence_no.desc())
+            .limit(1)
+        )
+        record = self._session.scalar(statement)
+        if record is None or not isinstance(record.display_result_json, dict):
+            return None
+        return record.display_result_json
 
     def complete_agent_run(
         self,

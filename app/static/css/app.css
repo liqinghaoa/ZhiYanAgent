@@ -63,3 +63,30 @@
 /* P026：chips"全部清除"固定在输入框右上角（骑边框小标签样式），不再挤占 chips 行 */
 .context-clear-all{position:absolute;top:-11px;right:10px;z-index:2;border:1px solid #d0d5dd;background:#fff;color:#667085;font-size:11px;cursor:pointer;padding:2px 8px;border-radius:999px;box-shadow:0 1px 2px #0000000d}
 .context-clear-all:hover{color:#b42318;border-color:#f4b3b3;background:#fff}
+
+/* F2：产物导出按钮 */
+.chat-result-export-row{margin-top:6px}
+.chat-result-export-button{padding:3px 10px;font-size:11px;border-radius:6px;border:1px solid #d0d5dd;background:#fff;color:#1d4ed8;cursor:pointer}
+.chat-result-export-button:hover{background:#e8f2ff}
+
+/* F3：溯源徽标与证据面板 */
+.traceability-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.traceability-label{font-size:11px;color:#8a8a8a}
+.evidence-badge{padding:1px 8px;font-size:10px;border-radius:999px;border:1px solid #c7d7f5;background:#f0f6ff;color:#1d4ed8;cursor:pointer}
+.evidence-badge:hover{background:#e8f2ff}
+.evidence-badge.file{cursor:default;border-color:#e4e7ec;background:#f8fafc;color:#667085}
+.evidence-panel{max-width:640px;max-height:80vh;overflow:auto}
+.evidence-panel-warning{margin:8px 0;padding:8px 10px;border-radius:8px;background:#fff7e6;color:#b25e09;font-size:12px}
+.evidence-panel-json{margin:8px 0;padding:10px;border-radius:8px;background:#f8fafc;border:1px solid #e4e7ec;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto}
+.evidence-panel-file{font-size:12px;color:#344054}
+.evidence-panel h3{margin:14px 0 6px;font-size:13px}
+
+/* F4：失败/需输入终态的重试按钮 */
+.message-actions{margin-top:6px}
+.message-retry-button{padding:2px 10px;font-size:11px;border-radius:6px;border:1px solid #d0d5dd;background:#fff;color:#344054;cursor:pointer}
+.message-retry-button:hover{background:#f2f4f7}
+
+/* F1：等待卡片内的过程输出区（可折叠） */
+.run-stream-details{margin-top:8px;font-size:11px}
+.run-stream-details summary{cursor:pointer;color:#667085}
+.run-stream-box{margin-top:6px;padding:8px;border-radius:8px;background:#0f172a;color:#d1e3ff;font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all}

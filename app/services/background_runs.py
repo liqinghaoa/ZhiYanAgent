@@ -47,8 +47,15 @@ def execute_specialist_run(
     agent_request: Any,
     project_backed: bool,
     timeout_seconds: int,
+    stream_sink: Callable[[str], None] | None = None,
+    result_holder: dict[str, Any] | None = None,
 ) -> None:
-    """Call the provider outside a database transaction, then write its result."""
+    """Call the provider outside a database transaction, then write its result.
+
+    F1：stream_sink 非空时把它挂到底层星辰客户端，过程文本帧即时转发（流式端点）；
+    result_holder 非空时把终态 payload（含 run_timing）写回，供流式端点封装终帧。
+    同步/后台既有调用不传这两个参数，行为完全不变。
+    """
     spec = get_demo_agent_spec(agent_key)
     if spec is None:
         return
@@ -63,6 +70,8 @@ def execute_specialist_run(
         # End the ownership/read transaction before crossing the slow provider boundary.
         session.commit()
         client, close_client = client_lease_factory(spec)
+        if stream_sink is not None and hasattr(client, "set_stream_sink"):
+            client.set_stream_sink(stream_sink)
         timed_client = _TimedClient(client, timeout_seconds)
         try:
             # No database session has pending work while this potentially slow call runs.
@@ -101,9 +110,19 @@ def execute_specialist_run(
                 "new_pending_count": len(tuple(staged_ids)),
                 "trace_persisted": project_backed,
             }
-            repository.complete_agent_run(run_id, owner_user_id, status=status, result_summary=payload["summary_text"], request_id=agent_request.request_id, trace_id=agent_request.trace_id, failure_category=payload["failure_category"], http_status=payload["http_status"])
+            completed_record = repository.complete_agent_run(run_id, owner_user_id, status=status, result_summary=payload["summary_text"], request_id=agent_request.request_id, trace_id=agent_request.trace_id, failure_category=payload["failure_category"], http_status=payload["http_status"])
             repository.append_chat_message(chat_id, owner_user_id, role="assistant", content=payload["summary_text"] or "专业 Agent 已返回结构化结果。", source_type=agent_key, display_result=payload, agent_run_id=run_id)
             session.commit()
+            if result_holder is not None:
+                # F1：终态 payload（与同步/后台路径同一结构，外加 run_timing）回传给流式端点。
+                if completed_record is not None:
+                    payload["run_timing"] = {
+                        "started_at": completed_record.started_at.isoformat() if completed_record.started_at else None,
+                        "completed_at": completed_record.completed_at.isoformat() if completed_record.completed_at else None,
+                    }
+                    payload["attempt_no"] = completed_record.attempt_no
+                    payload["retry_of_run_id"] = completed_record.retry_of_run_id
+                result_holder["payload"] = payload
         except Exception:
             logger.exception("background specialist run failed")
             session.rollback()
@@ -112,6 +131,14 @@ def execute_specialist_run(
                 session.commit()
             except Exception:
                 session.rollback()
+            if result_holder is not None:
+                result_holder["payload"] = {
+                    "agent_key": spec.key, "agent_title": spec.title, "call_state": "failed",
+                    "response_status": "failed", "summary_text": "专业 Agent 本次执行未完成，请检查输入后重试。",
+                    "artifacts": [], "evidence": [], "warnings": [],
+                    "errors": [{"error_code": "E500_EXECUTION_ERROR", "message": "执行过程发生异常。", "field": None, "recoverable": True, "suggested_action": "可使用重试按钮重新发起。"}],
+                    "new_pending_count": 0, "trace_persisted": False,
+                }
         finally:
             if close_client is not None:
                 close_client()

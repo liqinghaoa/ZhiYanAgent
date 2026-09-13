@@ -745,6 +745,58 @@ def create_projects_router() -> APIRouter:
         session.commit()
         return result
 
+    @router.get("/{project_id}/objects/{object_id}", response_model=None)
+    def get_project_object_for_inspection(project_id: ProjectId, object_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        """F3：单对象只读检视（证据溯源面板）。校验归属；未确认/已作废对象同样返回并带状态，由前端给出对应提示。"""
+        user: User | None = getattr(request.state, "current_user", None)
+        project = session.get(Project, project_id)
+        if project is None or (request.app.state.auth_required and (user is None or project.owner_user_id != user.id)):
+            return _error_response([_project_not_found_error()], status_code=404)
+        repository = ProjectMemoryRepository(session)
+        record = repository.get_object_for_inspection(project_id, object_id)
+        if record is None:
+            return _error_response(
+                [
+                    ErrorItem(
+                        error_code=ErrorCode.OBJECT_NOT_FOUND,
+                        message=f"未找到对象 {object_id}。",
+                        field=None,
+                        recoverable=True,
+                        suggested_action="确认引用 ID 是否属于当前项目。",
+                    )
+                ],
+                status_code=404,
+            )
+        collected_objects: set[str] = set()
+        collected_files: set[str] = set()
+        collected_pages: set[int] = set()
+        _collect_reference_ids(record["object_json"], collected_objects, collected_files, collected_pages)
+        collected_objects.discard(record["object_id"])
+        source_objects: list[dict[str, Any]] = []
+        for source_id in sorted(collected_objects)[:20]:
+            source = repository.get_object_for_inspection(project_id, source_id)
+            if source is not None:
+                source_objects.append(
+                    {
+                        "object_id": source["object_id"],
+                        "object_collection": source["object_collection"],
+                        "object_type": source["object_type"],
+                        "object_status": source["object_status"],
+                        "confirmation_status": source["confirmation_status"],
+                    }
+                )
+        files: list[dict[str, Any]] = []
+        if collected_files:
+            for file_record in repository.list_project_files(project_id) or []:
+                if file_record.file_id in collected_files:
+                    files.append({"file_id": file_record.file_id, "name": file_record.original_name, "parse_status": file_record.parse_status})
+        return {
+            "object": record,
+            "source_objects": source_objects,
+            "files": files,
+            "pages": sorted(collected_pages),
+        }
+
     @router.delete("/{project_id}", response_model=None)
     def delete_project(project_id: ProjectId, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
         user: User | None = getattr(request, "state", None) and getattr(request.state, "current_user", None)
@@ -1812,6 +1864,25 @@ def _project_file_payload(record) -> dict:
         "parsed": record.parsed_json,
         "uploaded_at": record.uploaded_at.isoformat(),
     }
+
+
+def _collect_reference_ids(value: Any, objects: set[str], files: set[str], pages: set[int], depth: int = 0) -> None:
+    """F3：Recursively collect OBJ-*/FILE-* references and evidence page numbers from one object body."""
+    if depth > 6:
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "page" and isinstance(item, int):
+                pages.add(item)
+            _collect_reference_ids(item, objects, files, pages, depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            _collect_reference_ids(item, objects, files, pages, depth + 1)
+    elif isinstance(value, str):
+        if value.startswith("OBJ-") and len(value) <= 64:
+            objects.add(value)
+        elif value.startswith("FILE-") and len(value) <= 64:
+            files.add(value)
 
 
 def _ag01_uploaded_pdf_inputs(records) -> tuple[list[FileRef], list[dict]]:

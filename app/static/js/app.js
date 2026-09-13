@@ -1637,9 +1637,45 @@
     const avatar = document.createElement("div"); avatar.className = "message-avatar"; avatar.textContent = "智";
     const bubble = document.createElement("div"); bubble.className = "message-bubble";
     const content = document.createElement("div"); content.className = "typed-content"; bubble.append(content);
-    const meta = document.createElement("div"); meta.className = "message-meta"; meta.textContent = title + " · " + (result?.response_status || result?.call_state || "已处理"); bubble.append(meta);
+    const meta = document.createElement("div"); meta.className = "message-meta";
+    // F4：重试产生的运行在 meta 上标注"重试 #N"（attempt_no 由运行记录带出）。
+    const retryTag = Number.isInteger(result?.attempt_no) && result.attempt_no > 1 ? ` · 重试 #${result.attempt_no}` : "";
+    meta.textContent = title + " · " + (result?.response_status || result?.call_state || "已处理") + retryTag;
+    bubble.append(meta);
     appendVisibleAgentResult(bubble, result);
     if (options.runTiming) appendRunTimingLine(bubble, options.runTiming); // P035：终态耗时与完成时间
+    // F4：失败/需输入终态提供一键重试（复用既有 retry 端点与等待渲染链路）。
+    if (result?.run_id && ["failed", "need_user_input", "cancelled"].includes(String(result.response_status || result.call_state)) && chatState.chatId) {
+      const actions = document.createElement("div");
+      actions.className = "message-actions";
+      const retryButton = document.createElement("button");
+      retryButton.type = "button";
+      retryButton.className = "message-retry-button";
+      retryButton.textContent = "重试";
+      retryButton.setAttribute("aria-label", "一键重试本次运行");
+      retryButton.addEventListener("click", async () => {
+        retryButton.disabled = true;
+        retryButton.textContent = "重试中…";
+        try {
+          const body = await requestJson(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/runs/${encodeURIComponent(result.run_id)}/retry`, { method: "POST" });
+          if (body?.run) {
+            showMessage(`已发起重试（第 ${body.run.attempt_no} 次尝试），完成后会自动恢复对话。`);
+            startBackgroundRunWait(body.run);
+          } else if (body?.summary_text) {
+            appendChatAssistant(body.summary_text, agentLabels[chatState.agentKey] || "Agent", body);
+          } else {
+            showMessage("重试未发起，请稍后再试。", true);
+          }
+        } catch (error) {
+          showMessage(error.message === "run_not_retryable" ? "该运行当前状态不可重试。" : "重试发起失败，请稍后重试。", true);
+        } finally {
+          retryButton.disabled = false;
+          retryButton.textContent = "重试";
+        }
+      });
+      actions.append(retryButton);
+      bubble.append(actions);
+    }
     const text = String(summary || "—");
     // P012：气泡末尾复制按钮；只复制消息正文，不含 meta 与产物面板。
     bubble.append(buildCopyButton(() => text));
@@ -1667,6 +1703,130 @@
     return Number.isInteger(result?.http_status) ? `${category}（HTTP ${result.http_status}）` : category;
   }
 
+  // F3：递归收集产物里的 OBJ-*/FILE-* 引用 ID（不依赖固定键名，与结构化数据形态解耦）。
+  function collectReferenceIds(value, acc = new Set(), depth = 0) {
+    if (depth > 6) return acc;
+    if (Array.isArray(value)) { value.forEach((item) => collectReferenceIds(item, acc, depth + 1)); }
+    else if (value && typeof value === "object") { Object.values(value).forEach((item) => collectReferenceIds(item, acc, depth + 1)); }
+    else if (typeof value === "string" && /^(OBJ|FILE)-[A-Za-z0-9-]{1,48}$/.test(value)) { acc.add(value); }
+    return acc;
+  }
+  // F3：产物卡片底部的溯源行——OBJ-* 为可点击徽标（打开证据面板），FILE-* 为来源标识。
+  function renderTraceabilityRow(container, artifact) {
+    const ids = [...collectReferenceIds(artifact)];
+    const objectIds = ids.filter((id) => id.startsWith("OBJ-"));
+    const fileIds = ids.filter((id) => id.startsWith("FILE-"));
+    if (!objectIds.length && !fileIds.length) return;
+    const row = document.createElement("div");
+    row.className = "traceability-row";
+    const label = document.createElement("span");
+    label.className = "traceability-label";
+    label.textContent = "溯源：";
+    row.append(label);
+    objectIds.forEach((id) => {
+      const badge = document.createElement("button");
+      badge.type = "button";
+      badge.className = "evidence-badge";
+      badge.textContent = id;
+      badge.setAttribute("aria-label", `查看 ${id} 的证据详情`);
+      badge.addEventListener("click", () => openEvidencePanel(state.project?.project_id || chatState.projectId, id));
+      row.append(badge);
+    });
+    fileIds.forEach((id) => {
+      const badge = document.createElement("span");
+      badge.className = "evidence-badge file";
+      badge.textContent = id;
+      badge.title = "来源文件标识（详见证据清单）";
+      row.append(badge);
+    });
+    container.append(row);
+  }
+  // F3：证据溯源面板——对象详情、状态提示（未确认/已作废）、上游对象（可继续点击）、来源文件与页码。
+  async function openEvidencePanel(projectId, objectId) {
+    if (!projectId) { showMessage("仅项目内对话支持溯源查询。", true); return; }
+    let body;
+    try {
+      body = await requestJson(`/api/projects/${encodeURIComponent(projectId)}/objects/${encodeURIComponent(objectId)}`);
+    } catch (error) {
+      showMessage(error.message === "object_not_found" ? "未找到该对象（可能不属于当前项目）。" : "溯源查询失败，请稍后重试。", true);
+      return;
+    }
+    const entry = body.object || {};
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop evidence-panel-backdrop";
+    const panel = document.createElement("div");
+    panel.className = "profile-modal evidence-panel";
+    const header = document.createElement("div");
+    header.className = "profile-modal-header";
+    const headingBox = document.createElement("div");
+    const heading = document.createElement("h2");
+    heading.textContent = entry.object_id || objectId;
+    const statusText = {
+      user_confirmed: "已确认", expert_confirmed: "专家确认", validated: "已验证", partially_supported: "部分支持",
+      proposed: "待确认建议", pending: "待确认", rejected: "已拒绝", deprecated: "已作废",
+    }[entry.confirmation_status || entry.object_status] || entry.confirmation_status || entry.object_status || "-";
+    const statusLine = document.createElement("p");
+    statusLine.textContent = `状态：${statusText}｜类型：${entry.object_type || "-"}｜集合：${entry.object_collection || "-"}`;
+    headingBox.append(heading, statusLine);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "icon-button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "关闭溯源面板");
+    close.addEventListener("click", () => backdrop.remove());
+    header.append(headingBox, close);
+    panel.append(header);
+    const confirmedStatuses = ["user_confirmed", "expert_confirmed", "validated", "partially_supported"];
+    if (entry.object_status === "deprecated") {
+      const warn = document.createElement("p");
+      warn.className = "evidence-panel-warning";
+      warn.textContent = "该对象已作废：此处仅供历史追溯，它不能作为上下文引用。";
+      panel.append(warn);
+    } else if (!confirmedStatuses.includes(entry.confirmation_status)) {
+      const warn = document.createElement("p");
+      warn.className = "evidence-panel-warning";
+      warn.textContent = "该对象尚未经用户确认：以下内容仅供追溯，未进入过任何运行的上下文。";
+      panel.append(warn);
+    }
+    const detailsBox = document.createElement("pre");
+    detailsBox.className = "evidence-panel-json";
+    detailsBox.textContent = JSON.stringify(entry.object_json || {}, null, 2).slice(0, 8000);
+    panel.append(detailsBox);
+    const files = body.files || [];
+    if (files.length) {
+      const title = document.createElement("h3");
+      title.textContent = "来源文件与页码";
+      panel.append(title);
+      const pages = body.pages || [];
+      files.forEach((file) => {
+        const line = document.createElement("p");
+        line.className = "evidence-panel-file";
+        line.textContent = `📄 ${file.name || file.file_id}${pages.length ? `（页码：${pages.join("、")}）` : ""}`;
+        panel.append(line);
+      });
+    }
+    const sources = body.source_objects || [];
+    if (sources.length) {
+      const title = document.createElement("h3");
+      title.textContent = "上游来源对象（点击继续追溯）";
+      panel.append(title);
+      const row = document.createElement("div");
+      row.className = "traceability-row";
+      sources.forEach((source) => {
+        const badge = document.createElement("button");
+        badge.type = "button";
+        badge.className = "evidence-badge";
+        badge.textContent = source.object_id;
+        badge.title = `状态：${source.object_status}/${source.confirmation_status}`;
+        badge.addEventListener("click", () => { backdrop.remove(); openEvidencePanel(projectId, source.object_id); });
+        row.append(badge);
+      });
+      panel.append(row);
+    }
+    backdrop.append(panel);
+    backdrop.addEventListener("click", (event) => { if (event.target === backdrop) backdrop.remove(); });
+    document.body.append(backdrop);
+  }
   function appendVisibleAgentResult(bubble, result) {
     if (!result || (!result.call_state && !result.execution_mode)) return;
     const panel = document.createElement("section");
@@ -1686,6 +1846,25 @@
     });
     panel.append(facts);
 
+    // F2：产物区提供"导出 Markdown"入口（只读端点，文件名含 agent_key 与 run_id 尾段）。
+    if (result.run_id && Array.isArray(result.artifacts) && result.artifacts.length) {
+      const exportRow = document.createElement("div");
+      exportRow.className = "chat-result-export-row";
+      const exportButton = document.createElement("button");
+      exportButton.type = "button";
+      exportButton.className = "chat-result-export-button";
+      exportButton.textContent = "导出 Markdown";
+      exportButton.setAttribute("aria-label", "导出本次运行产物为 Markdown 文档");
+      exportButton.addEventListener("click", () => {
+        const runTail = String(result.run_id).split("-").pop();
+        const agentKey = String(result.agent_key || "agent").toUpperCase();
+        window.open(`/api/runs/${encodeURIComponent(result.run_id)}/export.md`, "_blank");
+        showMessage(`正在导出 ${agentKey}-${runTail}.md（如未自动下载请检查浏览器拦截）。`);
+      });
+      exportRow.append(exportButton);
+      panel.append(exportRow);
+    }
+
     const appendGroup = (heading, items, renderItem) => {
       if (!Array.isArray(items) || !items.length) return;
       const group = document.createElement("div");
@@ -1703,6 +1882,7 @@
       const summary = document.createElement("p");
       summary.textContent = artifact.summary || "暂无摘要。";
       details.append(title, summary, readableArtifactContent(artifact));
+      renderTraceabilityRow(details, artifact); // F3：溯源徽标行（OBJ-* 可点击）
       return details;
     });
     appendGroup("证据", result.evidence, (evidence) => {
@@ -1951,10 +2131,11 @@
     const elapsed = Math.floor((Date.now() - backgroundRun.startedAt) / 1000);
     const remaining = backgroundRun.estimate.seconds - elapsed;
     const statusText = backgroundRun.status === "queued" ? "正在排队" : "正在执行";
+    const retryTag = Number.isInteger(backgroundRun.attemptNo) && backgroundRun.attemptNo > 1 ? `（重试 #${backgroundRun.attemptNo}）` : "";
     const estimateText = remaining > 0
       ? `预计还需约 ${formatElapsed(remaining)}`
       : "已超过预计时长，仍在等待结果";
-    backgroundRun.title.textContent = `${backgroundRun.label} ${statusText}`;
+    backgroundRun.title.textContent = `${backgroundRun.label} ${statusText}${retryTag}`;
     backgroundRun.detail.textContent = `已等待 ${formatElapsed(elapsed)} · ${estimateText} · ${backgroundRun.estimate.source}`;
   }
 
@@ -1983,7 +2164,16 @@
     const copy = document.createElement("div");
     const title = document.createElement("strong");
     const detail = document.createElement("p");
-    copy.append(title, detail);
+    // F1：过程输出区（可折叠，收到首个增量帧时展开并自动滚动）。
+    const streamDetails = document.createElement("details");
+    streamDetails.className = "run-stream-details";
+    streamDetails.hidden = true;
+    const streamSummary = document.createElement("summary");
+    streamSummary.textContent = "过程输出";
+    const streamBox = document.createElement("pre");
+    streamBox.className = "run-stream-box";
+    streamDetails.append(streamSummary, streamBox);
+    copy.append(title, detail, streamDetails);
     bubble.append(indicator, copy);
     row.append(avatar, bubble);
     chatMessages.append(row);
@@ -1995,10 +2185,13 @@
       label: agentLabels[run.agent_key] || "Agent",
       status: run.status,
       startedAt: runStartedAt(run),
+      attemptNo: Number.isInteger(run.attempt_no) ? run.attempt_no : 1,
       estimate: estimateRunDuration(run.agent_key),
       row,
       title,
       detail,
+      streamDetails,
+      streamBox,
       intervalId: window.setInterval(renderBackgroundRunWait, 1000),
     };
     setSendLoading(true);
@@ -2013,6 +2206,84 @@
     if (finalRun) rememberRunDuration(finalRun, backgroundRun.startedAt);
     state.backgroundRun = null;
     setSendLoading(false);
+  }
+
+  // F1：把一次过程文本增量渲染进等待卡片的"过程输出"区（自动展开与滚动）。
+  function appendStreamDelta(text) {
+    const backgroundRun = state.backgroundRun;
+    if (!backgroundRun?.streamDetails || !backgroundRun.streamBox) return;
+    backgroundRun.streamDetails.hidden = false;
+    backgroundRun.streamDetails.open = true;
+    backgroundRun.streamBox.textContent += text;
+    backgroundRun.streamBox.scrollTop = backgroundRun.streamBox.scrollHeight;
+  }
+
+  // F1：specialist 流式运行——fetch + ReadableStream 增量读取 SSE；delta 渲染进
+  // "过程输出"区，final 帧交回既有终态渲染链路。流中断时运行已落库，轮询兜底恢复。
+  async function runSpecialistStream(prompt, attachments) {
+    const label = agentLabels[chatState.agentKey] || "Agent";
+    const signal = setActiveRequest(label);
+    if (!signal) {
+      showMessage("已有调用正在处理，请等待完成或取消当前调用。", true);
+      return null;
+    }
+    state.lastRequestWasCancelled = false;
+    if (typeof startThinking === "function") startThinking(label);
+    let finalFrame = null;
+    try {
+      const response = await fetch(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: prompt, context_refs: selectedContextRefs(), attachments, execution_target: "specialist" }),
+        signal,
+      });
+      if (!response.ok || !response.body) {
+        const errorBody = await response.json().catch(() => ({}));
+        const mapped = new Error(errorBody?.errors?.[0]?.error_code || `HTTP_${response.status}`);
+        mapped.code = mapped.message;
+        throw mapped;
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let index;
+        while ((index = buffer.indexOf("\n\n")) >= 0) {
+          const raw = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 2);
+          if (!raw.startsWith("data:")) continue;
+          let frame;
+          try { frame = JSON.parse(raw.slice(5).trim()); } catch (_error) { continue; }
+          if (frame.type === "start") {
+            startBackgroundRunWait({ run_id: frame.run_id, agent_key: frame.agent_key, status: "running", started_at: new Date().toISOString(), attempt_no: frame.attempt_no || 1 });
+          } else if (frame.type === "delta") {
+            appendStreamDelta(frame.text || "");
+          } else if (frame.type === "final") {
+            finalFrame = frame;
+          }
+        }
+      }
+      stopBackgroundRunWait();
+      state.pendingComposerDraft = "";
+      return finalFrame?.payload || null;
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        state.lastRequestWasCancelled = Boolean(state.activeRequest?.cancelledByUser);
+        showMessage("本次页面等待已取消；运行仍在后台继续，稍后刷新即可恢复。", true);
+      } else {
+        showMessage("流式执行中断；运行仍在后台继续，正在恢复对话状态。", true);
+      }
+      stopBackgroundRunWait();
+      recoverRunningChatRun({ refreshWhenSettled: true });
+      return null;
+    } finally {
+      if (typeof stopThinking === "function") stopThinking();
+      clearActiveRequest();
+      if (state.chatSending) { state.chatSending = false; setSendLoading(false); }
+    }
   }
 
   async function pollBackgroundRun() {
@@ -2462,7 +2733,13 @@
     }
     const specialist = shouldRunSpecialist(chatState.agentKey, prompt);
     const target = specialist ? "specialist" : "spark";
-    const body = await runAgentRequest(specialist ? agentLabels[chatState.agentKey] : "Spark Ultra", `/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run`, { method: "POST", headers: { "Content-Type": "application/json", "X-Zhiyan-Background": specialist ? "1" : "0" }, body: JSON.stringify({ message: prompt, context_refs: selectedContextRefs(), attachments, execution_target: target }) });
+    // F1：specialist 走流式端点（增量过程输出）；Spark 保持同步 /run（行为不变）。
+    let body;
+    if (specialist) {
+      body = await runSpecialistStream(prompt, attachments);
+    } else {
+      body = await runAgentRequest("Spark Ultra", `/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: prompt, context_refs: selectedContextRefs(), attachments, execution_target: target }) });
+    }
     if (body) {
       if (target === "spark") {
         if (body.error) {

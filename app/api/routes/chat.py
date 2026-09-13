@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
+import threading
 from typing import Any
 
 import httpx
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,6 +18,7 @@ from app.api.auth_dependencies import require_current_user
 from app.api.dependencies import get_database_session
 from app.persistence.models import AgentTask, Project, User
 from app.persistence.repositories import InvalidContextSelectionError, ProjectMemoryRepository, ProjectNotFoundError
+from app.services.artifact_export import render_run_markdown
 from app.services.context_assembler import ContextAssembler
 from app.services.demo_agents import build_direct_agent_request, get_demo_agent_spec
 from app.services.ag01_execution import execute_ag01_request
@@ -236,8 +239,12 @@ def create_chat_router() -> APIRouter:
             return JSONResponse(status_code=422, content={"error": "run_not_retryable"})
         if retry is None or retry.chat_id != chat_id or retry.request_snapshot is None:
             return JSONResponse(status_code=404, content={"error": "agent_run_not_found"})
+        snapshot = retry.request_snapshot
+        if isinstance(snapshot, dict) and snapshot.get("partial_input"):
+            # F4：need_user_input 的重试——用原输入重新走"准备 + 执行"链路。
+            return _retry_from_partial_input(retry, snapshot, chat_id, user_id, request, session)
         try:
-            agent_request = AgentRequest.model_validate(retry.request_snapshot)
+            agent_request = AgentRequest.model_validate(snapshot)
         except Exception:
             session.rollback()
             return JSONResponse(status_code=422, content={"error": "run_request_unavailable"})
@@ -346,6 +353,17 @@ def create_chat_router() -> APIRouter:
                     status="need_user_input",
                     result_summary=payload["summary_text"],
                 )
+                # F4：保存部分输入快照，使 need_user_input 的运行也可一键重试。
+                repository.store_agent_run_request(
+                    run.run_id,
+                    user_id,
+                    {
+                        "partial_input": True,
+                        "user_query": body.message,
+                        "context_refs": list(body.context_refs),
+                        "attachments": resolved_body.attachments,
+                    },
+                )
                 repository.append_chat_message(
                     chat_id,
                     user_id,
@@ -425,6 +443,9 @@ def create_chat_router() -> APIRouter:
                     "started_at": completed_record.started_at.isoformat() if completed_record.started_at else None,
                     "completed_at": completed_record.completed_at.isoformat() if completed_record.completed_at else None,
                 }
+                # F4：重试谱系随产物展示（前端在 meta 标注"重试 #N"）。
+                payload["attempt_no"] = completed_record.attempt_no
+                payload["retry_of_run_id"] = completed_record.retry_of_run_id
             repository.append_chat_message(chat_id, user_id, role="assistant", content=payload.get("summary_text") or "专业 Agent 已返回结构化结果。", source_type=chat.agent_key, display_result=payload, agent_run_id=run.run_id)
             session.commit()
             return {**payload, "chat_id": chat_id, "run_id": run.run_id, "execution_target": "specialist"}
@@ -453,6 +474,184 @@ def create_chat_router() -> APIRouter:
                 except Exception:
                     session.rollback()
             return JSONResponse(status_code=502, content={"error": "specialist_execution_failed"})
+
+    @router.post("/chats/{chat_id}/run/stream", response_model=None)
+    def run_chat_stream(chat_id: str, body: ChatRunRequest, request: Request, session: Session = Depends(get_database_session)) -> StreamingResponse | JSONResponse:
+        """F1：流式运行端点（SSE）。
+
+        准备与落库逻辑与 run_chat 保持一致（用户消息、运行记录、请求快照同一套）；
+        specialist 执行放在工作线程，星辰 SSE 的过程文本帧经 stream_sink → 队列增量
+        转发给前端；终帧到达后走既有完整解析链落库（complete_agent_run /
+        append_chat_message 与同步路径一致）。未开启 streamOutput 的工作流由适配层
+        优雅回退为一次性完整响应（无增量帧、不报错）。Spark 自由文本不走增量转发，
+        在本端点内同步执行并以单个 final 帧返回（行为与 /run 完全一致）。
+        """
+        user = getattr(request.state, "current_user", None)
+        user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        if user_id is None:
+            return JSONResponse(status_code=401, content={"error": "authentication_required"})
+        repository = ProjectMemoryRepository(session)
+        chat = repository.get_chat(chat_id, user_id)
+        if chat is None:
+            return JSONResponse(status_code=404, content={"error": "chat_not_found"})
+        user_attachments_meta = [
+            {"name": str(item.get("name") or item.get("file_name") or "附件")}
+            for item in (body.attachments or [])
+            if isinstance(item, dict)
+        ]
+        repository.append_chat_message(
+            chat_id,
+            user_id,
+            role="user",
+            content=body.message,
+            source_type="user",
+            display_result={"attachments": user_attachments_meta} if user_attachments_meta else None,
+        )
+        selected_context: dict[str, Any] = {}
+        attachments = body.attachments
+        if chat.project_id:
+            try:
+                execution_context = repository.get_agent_execution_context(chat.project_id, body.context_refs)
+                attachments = _resolve_project_file_attachments(repository, chat.project_id, body.attachments)
+            except InvalidContextSelectionError:
+                session.rollback()
+                return JSONResponse(status_code=422, content={"error": "invalid_context_selection"})
+            except ValueError:
+                session.rollback()
+                return JSONResponse(status_code=422, content={"error": "invalid_file_attachment"})
+            if execution_context is not None:
+                selected_context = execution_context.model_dump(mode="json")
+        resolved_body = body.model_copy(update={"attachments": attachments})
+        target = body.execution_target or _classify_execution_target(body.message, chat.agent_key)
+        run = repository.create_agent_run(chat_id, user_id, execution_target=target, execution_mode="project_context" if chat.project_id else "direct", user_query=body.message, context_refs=body.context_refs)
+        if run is None:
+            session.rollback()
+            return JSONResponse(status_code=404, content={"error": "chat_not_found"})
+        stream_headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+        if target == "spark":
+            # Spark 保持同步执行（路径不动），以单个 final 帧返回，行为与 /run 一致。
+            spark_context = ContextAssembler(repository).for_chat(
+                chat.chat_id, user_id, current_question=body.message, context_refs=body.context_refs, project_id=chat.project_id,
+            )
+            session.commit()
+            result = _run_spark_for_chat(resolved_body, chat, request, spark_context)
+            spark_ok = bool(result.get("content"))
+            completed_record = repository.complete_agent_run(run.run_id, user_id, status="success" if spark_ok else "failed", result_summary=result.get("content"), failure_category=result.get("failure_category"), http_status=result.get("http_status"))
+            if spark_ok:
+                repository.append_chat_message(chat_id, user_id, role="assistant", content=result["content"], source_type="spark", agent_run_id=run.run_id)
+            session.commit()
+            run_timing = None
+            if completed_record is not None:
+                run_timing = {
+                    "started_at": completed_record.started_at.isoformat() if completed_record.started_at else None,
+                    "completed_at": completed_record.completed_at.isoformat() if completed_record.completed_at else None,
+                }
+            final_payload = {**result, "chat_id": chat_id, "run_id": run.run_id, "execution_target": "spark", "run_timing": run_timing}
+
+            def generate_spark():
+                yield _sse_frame({"type": "start", "run_id": run.run_id, "agent_key": chat.agent_key, "attempt_no": 1})
+                yield _sse_frame({"type": "final", "payload": final_payload, "chat_id": chat_id, "run_id": run.run_id})
+
+            return StreamingResponse(generate_spark(), media_type="text/event-stream", headers=stream_headers)
+
+        spec = get_demo_agent_spec(chat.agent_key)
+        if spec is None:
+            session.rollback()
+            return JSONResponse(status_code=422, content={"error": "unsupported_agent"})
+        try:
+            project_context = repository.get_project_context(chat.project_id) if chat.project_id else None
+            preparation = prepare_specialist_task(
+                agent_key=chat.agent_key,
+                user_message=body.message,
+                previous_state=chat.task_state,
+                project_context=project_context,
+                selected_context=selected_context,
+                attachments=attachments,
+            )
+            repository.update_chat_task_state(chat_id, user_id, preparation.task_state)
+            if not preparation.is_ready:
+                payload = _specialist_input_needed_payload(spec, preparation)
+                repository.complete_agent_run(run.run_id, user_id, status="need_user_input", result_summary=payload["summary_text"])
+                repository.store_agent_run_request(
+                    run.run_id,
+                    user_id,
+                    {"partial_input": True, "user_query": body.message, "context_refs": list(body.context_refs), "attachments": resolved_body.attachments},
+                )
+                session.commit()
+                final_payload = {**payload, "chat_id": chat_id, "run_id": run.run_id, "execution_target": "specialist", "attempt_no": run.attempt_no}
+
+                def generate_need_input():
+                    yield _sse_frame({"type": "start", "run_id": run.run_id, "agent_key": chat.agent_key, "attempt_no": run.attempt_no})
+                    yield _sse_frame({"type": "final", "payload": final_payload, "chat_id": chat_id, "run_id": run.run_id})
+
+                return StreamingResponse(generate_need_input(), media_type="text/event-stream", headers=stream_headers)
+            agent_request = build_direct_agent_request(
+                spec,
+                user_query=body.message,
+                session_id=f"chat-{chat_id}",
+                project_context=project_context,
+                selected_context=selected_context,
+                attachments=attachments,
+                prepared_inputs=preparation.task_state["fields"],
+            )
+            repository.store_agent_run_request(run.run_id, user_id, agent_request.model_dump(mode="json"))
+            session.commit()
+        except Exception:
+            logger.exception("streaming specialist preparation failed")
+            session.rollback()
+            return JSONResponse(status_code=502, content={"error": "specialist_execution_failed"})
+        repository.start_agent_run(run.run_id, user_id)
+        session.commit()
+        frame_queue: queue.Queue[tuple[str, str]] = queue.Queue()
+        holder: dict[str, Any] = {}
+
+        def sink(text: str) -> None:
+            frame_queue.put(("delta", text))
+
+        worker = threading.Thread(
+            target=execute_specialist_run,
+            kwargs={
+                "session_factory": request.app.state.session_factory,
+                "client_lease_factory": request.app.state.demo_agent_client_lease_factory,
+                "run_id": run.run_id,
+                "chat_id": chat_id,
+                "owner_user_id": user_id,
+                "agent_key": chat.agent_key,
+                "agent_request": agent_request,
+                "project_backed": bool(chat.project_id),
+                "timeout_seconds": _agent_execution_timeout(request.app.state.settings, chat.agent_key),
+                "stream_sink": sink,
+                "result_holder": holder,
+            },
+            name=f"zhiyan-stream-{run.run_id}",
+        )
+        worker.start()
+
+        def generate_stream():
+            yield _sse_frame({"type": "start", "run_id": run.run_id, "agent_key": chat.agent_key, "attempt_no": run.attempt_no})
+            while worker.is_alive():
+                try:
+                    _, text = frame_queue.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                yield _sse_frame({"type": "delta", "text": text})
+            while True:
+                try:
+                    _, text = frame_queue.get_nowait()
+                except queue.Empty:
+                    break
+                yield _sse_frame({"type": "delta", "text": text})
+            payload = holder.get("payload")
+            if payload is None:
+                payload = {
+                    "agent_key": chat.agent_key, "call_state": "failed", "response_status": "failed",
+                    "summary_text": "流式执行未返回结果，请刷新页面后查看运行记录。",
+                    "artifacts": [], "evidence": [], "warnings": [], "errors": [],
+                }
+            yield _sse_frame({"type": "final", "payload": payload, "chat_id": chat_id, "run_id": run.run_id})
+
+        return StreamingResponse(generate_stream(), media_type="text/event-stream", headers=stream_headers)
 
     @router.post("/complete", response_model=None)
     def complete(
@@ -494,6 +693,32 @@ def create_chat_router() -> APIRouter:
             return JSONResponse(status_code=502, content={"error": "chat_request_failed"})
         return {"content": result["content"], "model": result["model"], "agent_key": body.agent_key}
 
+    # F2：产物导出。独立无前缀子路由，保持任务单约定的 /api/runs/{run_id}/export.md 路径。
+    runs_router = APIRouter(tags=["chat"], dependencies=[Depends(require_current_user)])
+
+    @runs_router.get("/api/runs/{run_id}/export.md", response_model=None)
+    def export_run_markdown(run_id: str, request: Request, session: Session = Depends(get_database_session)) -> Response | JSONResponse:
+        """Render one owned run's artifacts as a downloadable Markdown document (read-only)."""
+        user = getattr(request.state, "current_user", None)
+        user_id = user.id if user is not None else session.scalar(select(User.id).order_by(User.id))
+        repository = ProjectMemoryRepository(session)
+        run = repository.get_agent_run(run_id, user_id)
+        if run is None:
+            return JSONResponse(status_code=404, content={"error": "agent_run_not_found"})
+        payload = repository.get_assistant_payload_by_run(run_id, user_id)
+        if not payload:
+            return JSONResponse(status_code=404, content={"error": "run_payload_not_found"})
+        markdown = render_run_markdown(payload, run_id=run_id)
+        run_tail = run_id.rsplit("-", 1)[-1]
+        agent_key = str(payload.get("agent_key") or getattr(run, "agent_key", "") or "agent").upper()
+        filename = f"{agent_key}-{run_tail}.md"
+        return Response(
+            content=markdown,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    router.include_router(runs_router)
     return router
 
 
@@ -510,6 +735,11 @@ def _chat_payload(chat: Any) -> dict[str, Any]:
         "created_at": chat.created_at.isoformat(),
         "updated_at": chat.updated_at.isoformat(),
     }
+
+
+def _sse_frame(obj: dict[str, Any]) -> str:
+    """F1：Encode one SSE data frame for the streaming run endpoint."""
+    return "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n"
 
 
 def _agent_run_payload(run: Any) -> dict[str, Any]:
@@ -532,6 +762,87 @@ def _agent_run_payload(run: Any) -> dict[str, Any]:
         "created_at": run.created_at.isoformat(),
         "updated_at": run.updated_at.isoformat(),
     }
+
+
+def _retry_from_partial_input(retry: Any, snapshot: dict[str, Any], chat_id: str, user_id: int, request: Request, session: Session) -> JSONResponse | dict:
+    """F4：need_user_input 的重试——用原输入重新走"准备 + 执行"链路。
+
+    attempt_no 已在 retry_agent_run 中对新建 run 递增；若再次缺输入，则如实返回
+    need_user_input 并保留部分快照，供用户补齐后再试。
+    """
+    repository = ProjectMemoryRepository(session)
+    chat = repository.get_chat(chat_id, user_id)
+    if chat is None:
+        session.rollback()
+        return JSONResponse(status_code=404, content={"error": "chat_not_found"})
+    spec = get_demo_agent_spec(chat.agent_key)
+    if spec is None:
+        session.rollback()
+        return JSONResponse(status_code=422, content={"error": "unsupported_agent"})
+    message = str(snapshot.get("user_query") or "").strip()
+    context_refs = [str(ref) for ref in (snapshot.get("context_refs") or [])]
+    attachments = [item for item in (snapshot.get("attachments") or []) if isinstance(item, dict)]
+    if not message:
+        session.rollback()
+        return JSONResponse(status_code=422, content={"error": "run_request_unavailable"})
+    try:
+        project_context = repository.get_project_context(chat.project_id) if chat.project_id else None
+        preparation = prepare_specialist_task(
+            agent_key=chat.agent_key,
+            user_message=message,
+            previous_state=chat.task_state,
+            project_context=project_context,
+            selected_context={},
+            attachments=attachments,
+        )
+        repository.update_chat_task_state(chat_id, user_id, preparation.task_state)
+        if not preparation.is_ready:
+            payload = _specialist_input_needed_payload(spec, preparation)
+            repository.complete_agent_run(
+                retry.run_id,
+                user_id,
+                status="need_user_input",
+                result_summary=payload["summary_text"],
+            )
+            repository.store_agent_run_request(retry.run_id, user_id, snapshot)
+            session.commit()
+            return {**payload, "chat_id": chat_id, "run_id": retry.run_id, "execution_target": "specialist", "attempt_no": retry.attempt_no, "retry_of_run_id": retry.retry_of_run_id}
+        selected_context: dict[str, Any] = {}
+        if chat.project_id:
+            try:
+                execution_context = repository.get_agent_execution_context(chat.project_id, context_refs)
+                selected_context = execution_context.model_dump(mode="json")
+            except InvalidContextSelectionError:
+                session.rollback()
+                return JSONResponse(status_code=422, content={"error": "invalid_context_selection"})
+        agent_request = build_direct_agent_request(
+            spec,
+            user_query=message,
+            session_id=f"chat-{chat_id}",
+            project_context=project_context,
+            selected_context=selected_context,
+            attachments=attachments,
+            prepared_inputs=preparation.task_state["fields"],
+        )
+    except Exception:
+        logger.exception("F4 partial retry preparation failed")
+        session.rollback()
+        return JSONResponse(status_code=422, content={"error": "run_request_unavailable"})
+    repository.store_agent_run_request(retry.run_id, user_id, agent_request.model_dump(mode="json"))
+    session.commit()
+    request.app.state.background_run_executor.submit(
+        execute_specialist_run,
+        session_factory=request.app.state.session_factory,
+        client_lease_factory=request.app.state.demo_agent_client_lease_factory,
+        run_id=retry.run_id,
+        chat_id=chat_id,
+        owner_user_id=user_id,
+        agent_key=chat.agent_key,
+        agent_request=agent_request,
+        project_backed=bool(chat.project_id),
+        timeout_seconds=_agent_execution_timeout(request.app.state.settings, chat.agent_key),
+    )
+    return {"run": _agent_run_payload(retry)}
 
 
 def _agent_execution_timeout(settings: Any, agent_key: str) -> int:
