@@ -1734,9 +1734,14 @@
   function renderRichMarkdown(value) {
     const source = String(value || "");
     const stash = [];
+    const stashFormula = (tex, display) => { stash.push({ tex, display }); return `\uE000${stash.length - 1}\uE001`; };
     const withPlaceholders = source
-      .replace(/\$\$([^$]+?)\$\$/g, (_, tex) => { stash.push({ tex, display: true }); return `\uE000${stash.length - 1}\uE001`; })
-      .replace(/\$([^$\n]+?)\$/g, (_, tex) => { stash.push({ tex, display: false }); return `\uE000${stash.length - 1}\uE001`; });
+      // P038 补充：LaTeX 方括号/圆括号定界符（\[...\] 块级、\(...\)) 行内），支持跨行 cases/aligned。
+      .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => stashFormula(tex, true))
+      .replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => stashFormula(tex, false))
+      // $ 与 $$ 定界符：允许跨行（多行公式按配对 $ 摘取，非公式内容由 looksLikeLatex 拦下）。
+      .replace(/\$\$([^$]+?)\$\$/g, (_, tex) => stashFormula(tex, true))
+      .replace(/\$([^$]+?)\$/g, (_, tex) => stashFormula(tex, false));
     let html = renderMarkdown(withPlaceholders);
     if (!stash.length) return html;
     stash.forEach((item, index) => {
