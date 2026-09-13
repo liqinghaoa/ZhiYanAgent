@@ -914,6 +914,10 @@ class ProjectMemoryRepository:
         record = self._session.scalar(statement)
         if record is None:
             return None
+        if record.status == "cancelled":
+            # P053：用户已取消的运行不接受完成覆盖——保留取消态，完成链据此抑制回填。
+            self._session.flush()
+            return self._to_agent_run(record)
         allowed_statuses = {
             "queued", "running", "success", "partial_success", "need_user_input",
             "blocked", "failed", "cancelled",

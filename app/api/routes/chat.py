@@ -586,6 +586,9 @@ def create_chat_router() -> APIRouter:
             if not preparation.is_ready:
                 payload = _specialist_input_needed_payload(spec, preparation)
                 repository.complete_agent_run(run.run_id, user_id, status="need_user_input", result_summary=payload["summary_text"])
+                # P052：流式路径的 need_user_input 分支补落库——与同步路径（:462）对齐，
+                # 否则刷新后失败提示消失、用户消息成为孤立气泡。
+                repository.append_chat_message(chat_id, user_id, role="assistant", content=payload.get("summary_text") or "专业 Agent 需要补充输入。", source_type=chat.agent_key, display_result=payload, agent_run_id=run.run_id)
                 repository.store_agent_run_request(
                     run.run_id,
                     user_id,

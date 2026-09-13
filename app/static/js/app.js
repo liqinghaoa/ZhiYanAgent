@@ -208,12 +208,28 @@
     input.focus();
   }
 
-  function cancelActiveRequest() {
+  async function cancelActiveRequest() {
     const active = state.activeRequest;
     if (!active) return;
     active.cancelledByUser = true;
     restoreComposerDraft();
-    showMessage("已停止本页等待，原输入已恢复，可修改后重新发送。平台已接收的任务可能仍在后台继续运行。", false);
+    // P053：方案 B——ESC 升级为"真取消"：尝试取消服务端运行，成功则结果丢弃、不回填。
+    let cancelledOnServer = false;
+    if (active.runId && chatState.chatId) {
+      try {
+        const result = await requestJson(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/runs/${encodeURIComponent(active.runId)}/cancel`, { method: "POST" });
+        cancelledOnServer = result?.run?.status === "cancelled";
+      } catch (_error) {
+        cancelledOnServer = false; // 任务已完成或端点异常：回退为"结果保留"行为
+      }
+    }
+    active.cancelSuppressed = cancelledOnServer;
+    showMessage(
+      cancelledOnServer
+        ? "任务已取消，结果将丢弃（不会回填对话，也不会写入项目知识）。"
+        : "已停止本页等待；平台任务可能已完成，结果将保留并可在稍后恢复。",
+      cancelledOnServer
+    );
     active.controller.abort();
   }
 
@@ -2922,6 +2938,7 @@
           let frame;
           try { frame = JSON.parse(raw.slice(5).trim()); } catch (_error) { continue; }
           if (frame.type === "start") {
+            if (state.activeRequest && frame.run_id) state.activeRequest.runId = frame.run_id; // P053：ESC 真取消需要 runId
             startBackgroundRunWait({ run_id: frame.run_id, agent_key: frame.agent_key, status: "running", started_at: new Date().toISOString(), attempt_no: frame.attempt_no || 1 });
           } else if (frame.type === "delta") {
             appendStreamDelta(frame.text || "");
@@ -2936,6 +2953,12 @@
     } catch (error) {
       if (error?.name === "AbortError") {
         state.lastRequestWasCancelled = Boolean(state.activeRequest?.cancelledByUser);
+        if (state.activeRequest?.cancelSuppressed) {
+          // P053：服务端取消成功——结果丢弃，不启动恢复轮询、不回填。
+          showMessage("任务已取消，结果已丢弃。", true);
+          stopBackgroundRunWait();
+          return null;
+        }
         showMessage("本次页面等待已取消；运行仍在后台继续，稍后刷新即可恢复。", true);
       } else {
         showMessage("流式执行中断；运行仍在后台继续，正在恢复对话状态。", true);
@@ -2959,6 +2982,12 @@
       if (!run) {
         stopBackgroundRunWait();
         showMessage("未能读取本次运行状态，请刷新页面后在运行记录中核对。", true);
+        return;
+      }
+      if (run.status === "cancelled") {
+        // P053：轮询发现运行已被用户取消——显示取消态，不回填结果。
+        stopBackgroundRunWait();
+        showMessage("任务已取消，结果已丢弃。", true);
         return;
       }
       if (run.status === "queued" || run.status === "running") {
