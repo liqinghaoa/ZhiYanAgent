@@ -90,3 +90,31 @@
 .run-stream-details{margin-top:8px;font-size:11px}
 .run-stream-details summary{cursor:pointer;color:#667085}
 .run-stream-box{margin-top:6px;padding:8px;border-radius:8px;background:#0f172a;color:#d1e3ff;font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+
+/* P040：使用指南入口与模态（暗色主题由系统整体配色变量跟随，浅色基底与弹窗一致） */
+.sidebar-footer{justify-content:space-between;align-items:center}
+#guide-button{display:inline-flex;align-items:center;gap:4px}
+#guide-button:before{content:'\1F4D6';font-size:13px;line-height:1}
+.guide-panel{max-width:560px;max-height:80vh;overflow:auto}
+.guide-section{margin:0 0 14px}
+.guide-section h3{margin:14px 0 6px;font-size:13px;color:#202123}
+.guide-placeholder{display:inline-block;margin:0 0 4px;padding:2px 8px;border-radius:999px;background:#f1f5f9;border:1px dashed #cbd5e1;color:#64748b;font-size:11px}
+.guide-hint{margin:0;font-size:12px;color:#667085;line-height:1.5}
+.app-sidebar.collapsed #guide-button{display:none}
+
+/* P039：产物卡片分组 + 表格 + 原始 JSON */
+.artifact-type-group{margin:8px 0 14px}
+.artifact-table-group{margin:6px 0 12px}
+.artifact-group-heading{display:flex;align-items:center;gap:6px;margin:10px 0 6px;font-size:12px;color:#475569;font-weight:600}
+.count-badge{padding:1px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:10px;font-weight:500}
+.artifact-table{width:100%;border-collapse:collapse;font-size:12px;background:#fff;border:1px solid #e2e5e9}
+.artifact-table th,.artifact-table td{border:1px solid #e2e5e9;padding:6px 8px;text-align:left;vertical-align:top}
+.artifact-table th{background:#f8fafc;color:#475569;font-weight:600}
+.artifact-table td.artifact-key-cell{font-weight:600;color:#111}
+.artifact-group{margin:6px 0}
+.artifact-group summary{cursor:pointer;font-size:12px;color:#475569;padding:4px 0}
+.artifact-text-group .artifact-md{border:1px solid #eceef0;border-radius:8px;padding:8px 10px;background:#fff}
+.artifact-raw-json{margin-top:8px;border-top:1px dashed #e2e5e9;padding-top:6px}
+.artifact-raw-json summary{cursor:pointer;font-size:11px;color:#667085}
+.artifact-raw-json-code{margin:6px 0 4px;padding:10px;border-radius:8px;background:#f6f8fa;border:1px solid #e2e5e9;font-size:11px;max-height:260px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}
+.artifact-json-copy{margin-bottom:6px;padding:2px 8px;font-size:10px;border-radius:5px;border:1px solid #d0d5dd;background:#fff;color:#475569;cursor:pointer}

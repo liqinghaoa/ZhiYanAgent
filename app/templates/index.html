@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>智研工坊</title><link rel="stylesheet" href="/static/css/app.css?v=2026091304"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>智研工坊</title><link rel="stylesheet" href="/static/vendor/katex/katex.min.css"><link rel="stylesheet" href="/static/css/app.css?v=2026091305"><script defer src="/static/vendor/katex/katex.min.js"></script></head>
 <body class="chatgpt-body">
 <main id="app-shell" class="app-shell">
 <aside id="app-sidebar" class="app-sidebar" aria-label="对话导航">
   <div class="sidebar-top"><div class="brand-mark">智</div><span>智研工坊</span><button id="sidebar-toggle" class="icon-button" type="button" aria-label="收起侧栏">‹</button></div>
   <button id="new-chat" class="new-chat-button" type="button">＋ 新建 Chat</button><button id="new-project-link" class="sidebar-action" type="button">＋ 新建项目</button>
   <nav class="conversation-nav"><p class="nav-label">我的项目</p><div id="project-conversations" class="conversation-groups"><p class="sidebar-empty">加载项目中…</p></div><p class="nav-label nonproject-label">非项目对话</p><div id="nonproject-conversations" class="conversation-list"></div></nav>
-  <div class="sidebar-footer"><button id="logout" type="button" class="sidebar-link-button">退出登录</button></div>
+  <div class="sidebar-footer"><button id="guide-button" type="button" class="sidebar-link-button">使用指南</button><button id="logout" type="button" class="sidebar-link-button">退出登录</button></div>
 </aside>
 <section class="chat-column">
   <header class="chat-header"><div><h1 id="chat-title">新对话</h1><p id="chat-project" class="chat-subtitle">非项目对话</p></div><div class="chat-header-actions"><button id="project-info-trigger" class="header-button hidden" type="button">项目资料</button><span id="chat-agent" class="agent-pill">AG01 · 研究洞察</span><button id="memory-trigger" class="header-button" type="button">ProjectMemory</button><button id="chat-more" class="icon-button" type="button" aria-label="更多">⋯</button></div></header>
@@ -32,5 +32,5 @@
 <section id="pending-updates-panel"><h2>待确认更新</h2><span id="pending-updates-count"></span><ul id="pending-updates-list"></ul><template id="pending-update-actions-template"><div><button class="pending-confirm" type="button">确认写入</button><button class="pending-reject secondary-button" type="button">拒绝</button></div></template></section>
 <button id="new-task-button" type="button"></button><button id="run-ag01-demo" type="button"></button><button id="run-ag02" type="button"></button><button id="run-ag03" type="button"></button><button id="run-ag04" type="button"></button><span id="ag01-demo-call-state"></span><span id="ag02-call-state"></span><span id="ag03-call-state"></span><span id="ag04-call-state"></span><div id="context-selection"></div>
 </section>
-<script src="/static/js/app.js?v=2026091304"></script>
+<script src="/static/js/app.js?v=2026091305"></script>
 </body></html>

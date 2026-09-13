@@ -873,6 +873,197 @@
     "limitation_text", "evidence_summary", "review_outcome", "core_method", "content",
   ];
 
+  // P039：同构对象列表检测——全部为对象且共享至少 2 个可展示键。
+  function isHomogeneousObjectList(items) {
+    if (!Array.isArray(items) || items.length < 2) return false;
+    const objects = items.filter((item) => item && typeof item === "object" && !Array.isArray(item));
+    if (objects.length !== items.length) return false;
+    const first = Object.keys(objects[0]).filter((key) => !presentationHiddenKeys.has(key));
+    if (first.length < 2) return false;
+    return objects.every((item) => first.some((key) => key in item));
+  }
+
+  // P039：同构对象列表渲染为"标题 + 数量徽标 + 表格"；列取多数对象共有、可展示的
+  // 键（优先 presentationPriorityKeys，最多 6 列）；key-value 类关键列加粗突出。
+  function renderObjectTableGroup(container, title, items) {
+    const group = document.createElement("div");
+    group.className = "artifact-table-group";
+    const heading = document.createElement("h4");
+    heading.className = "artifact-group-heading";
+    const headingText = document.createElement("span");
+    headingText.textContent = title || "明细";
+    const badge = document.createElement("span");
+    badge.className = "count-badge";
+    badge.textContent = `${items.length} 条`;
+    heading.append(headingText, badge);
+    group.append(heading);
+    const objects = items.filter((item) => item && typeof item === "object" && !Array.isArray(item));
+    const keyCount = new Map();
+    objects.forEach((item) => Object.keys(item).forEach((key) => {
+      if (!presentationHiddenKeys.has(key) && hasPresentableValue(item[key])) keyCount.set(key, (keyCount.get(key) || 0) + 1);
+    }));
+    let columns = [...keyCount.keys()].filter((key) => keyCount.get(key) >= Math.max(2, Math.ceil(objects.length * 0.5)));
+    columns.sort((a, b) => {
+      const pa = presentationPriorityKeys.includes(a) ? presentationPriorityKeys.indexOf(a) : 99;
+      const pb = presentationPriorityKeys.includes(b) ? presentationPriorityKeys.indexOf(b) : 99;
+      return pa - pb;
+    });
+    columns = columns.slice(0, 6);
+    if (columns.length >= 2) {
+      const table = document.createElement("table");
+      table.className = "artifact-table";
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      columns.forEach((key) => { const th = document.createElement("th"); th.textContent = presentationLabels[key] || humanizeKey(key); headRow.append(th); });
+      thead.append(headRow);
+      table.append(thead);
+      const tbody = document.createElement("tbody");
+      objects.forEach((item) => {
+        const tr = document.createElement("tr");
+        columns.forEach((key) => {
+          const td = document.createElement("td");
+          const cell = item[key];
+          td.textContent = hasPresentableValue(cell) ? formatReadableValue(cell) : "—";
+          if (key === "value" || key === "statement") td.classList.add("artifact-key-cell");
+          tr.append(td);
+        });
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      group.append(table);
+    } else {
+      objects.forEach((item) => {
+        const details = document.createElement("details");
+        details.className = "artifact-group";
+        const summary = document.createElement("summary");
+        summary.textContent = presentationPriorityKeys.map((key) => item[key]).find((v) => hasPresentableValue(v)) || "明细对象";
+        const nested = document.createElement("div");
+        appendReadableRecord(nested, item, 1);
+        details.append(summary, nested);
+        group.append(details);
+      });
+    }
+    // 其余字段分组折叠：每个对象未入列的键放进逐行折叠，供需要时展开。
+    const omitted = objects.filter((item) => Object.keys(item).some((key) => !columns.includes(key) && hasPresentableValue(item[key]) && !presentationHiddenKeys.has(key)));
+    if (omitted.length && columns.length >= 2) {
+      const rest = document.createElement("details");
+      rest.className = "artifact-group";
+      const restSummary = document.createElement("summary");
+      restSummary.textContent = `其余字段（${omitted.length} 个对象）`;
+      const restBox = document.createElement("div");
+      omitted.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "readable-artifact-row";
+        const filtered = Object.fromEntries(Object.entries(item).filter(([key]) => !columns.includes(key)));
+        appendReadableRecord(row, filtered, 1);
+        restBox.append(row);
+      });
+      rest.append(restSummary, restBox);
+      group.append(rest);
+    }
+    container.append(group);
+  }
+
+  // P039：结构化数据分组渲染——对象数组走表格组，长文本走 Markdown+公式渲染，
+  // 子对象走折叠组，标量走键值行。
+  function renderStructuredGroups(container, value, depth) {
+    if (depth > 1) { appendReadableValue(container, value, depth); return; }
+    if (Array.isArray(value)) {
+      if (isHomogeneousObjectList(value)) { renderObjectTableGroup(container, "", value); return; }
+      appendReadableValue(container, value, depth);
+      return;
+    }
+    if (value && typeof value === "object") {
+      Object.entries(value).forEach(([key, item]) => {
+        const label = presentationLabels[key] || humanizeKey(key);
+        if (Array.isArray(item) && isHomogeneousObjectList(item)) {
+          renderObjectTableGroup(container, label, item);
+        } else if (typeof item === "string" && item.trim().length > 40) {
+          const section = document.createElement("div");
+          section.className = "artifact-text-group";
+          const h4 = document.createElement("h4");
+          h4.className = "artifact-group-heading";
+          h4.append(Object.assign(document.createElement("span"), { textContent: label }));
+          const body = document.createElement("div");
+          body.className = "typed-content artifact-md";
+          body.innerHTML = renderRichMarkdown(item);
+          section.append(h4, body);
+          container.append(section);
+        } else if (item && typeof item === "object") {
+          const group = document.createElement("details");
+          group.className = "artifact-group";
+          const summary = document.createElement("summary");
+          summary.textContent = label;
+          const nested = document.createElement("div");
+          appendReadableValue(nested, item, depth + 1);
+          group.append(summary, nested);
+          container.append(group);
+        } else if (hasPresentableValue(item)) {
+          const row = document.createElement("div");
+          row.className = "readable-artifact-field";
+          const strong = document.createElement("strong");
+          strong.textContent = label;
+          const span = document.createElement("span");
+          span.textContent = formatReadableValue(item);
+          row.append(strong, span);
+          container.append(row);
+        }
+      });
+      return;
+    }
+    appendReadableValue(container, value, depth);
+  }
+
+  // P039：每张产物卡片保留"查看原始 JSON"折叠入口（等宽字体 + 复制按钮）。
+  function renderArtifactRawJson(container, artifact) {
+    const details = document.createElement("details");
+    details.className = "artifact-raw-json";
+    const summary = document.createElement("summary");
+    summary.textContent = "查看原始 JSON";
+    const pre = document.createElement("pre");
+    pre.className = "artifact-raw-json-code";
+    pre.textContent = JSON.stringify(artifact, null, 2);
+    const copy = buildCopyButton(() => pre.textContent);
+    copy.classList.add("artifact-json-copy");
+    details.append(summary, pre, copy);
+    container.append(details);
+  }
+
+  // P039：主要产出按 artifact_type 分组，组标题带类型与数量徽标。
+  function renderArtifactsByType(container, artifacts) {
+    const groups = new Map();
+    (artifacts || []).forEach((artifact) => {
+      if (!artifact || typeof artifact !== "object") return;
+      const type = artifact.artifact_type || "other";
+      if (!groups.has(type)) groups.set(type, []);
+      groups.get(type).push(artifact);
+    });
+    groups.forEach((items, type) => {
+      const section = document.createElement("div");
+      section.className = "artifact-type-group";
+      const heading = document.createElement("h4");
+      heading.className = "artifact-group-heading";
+      const name = document.createElement("span");
+      name.textContent = humanizeKey(type);
+      const badge = document.createElement("span");
+      badge.className = "count-badge";
+      badge.textContent = `${items.length} 份`;
+      heading.append(name, badge);
+      section.append(heading);
+      items.forEach((artifact) => {
+        const details = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = artifact.title || humanizeKey(type);
+        const summary = document.createElement("p");
+        summary.textContent = artifact.summary || "暂无摘要。";
+        details.append(title, summary, readableArtifactContent(artifact));
+        renderTraceabilityRow(details, artifact); // F3：溯源徽标行（OBJ-* 可点击）
+        section.append(details);
+      });
+      container.append(section);
+    });
+  }
+
   function readableArtifactContent(artifact) {
     const container = document.createElement("div");
     container.className = "readable-artifact-content";
@@ -881,7 +1072,8 @@
       try { value = JSON.parse(value); } catch (_error) { /* Plain text is already suitable for display. */ }
     }
     if (value === null || value === undefined) value = artifact.structured_data || {};
-    appendReadableValue(container, value, 0);
+    renderStructuredGroups(container, value, 0);
+    renderArtifactRawJson(container, artifact); // P039：原始 JSON 折叠入口
     if (!container.childNodes.length) {
       const empty = document.createElement("p");
       empty.textContent = "该产物未提供可展示正文。";
@@ -894,7 +1086,13 @@
     if (depth > 3) return;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       const text = document.createElement("p");
-      text.textContent = formatReadableValue(value);
+      const formatted = formatReadableValue(value);
+      if (typeof value === "string" && /\$[^$\n]+?\$/.test(value)) {
+        // P038：产物卡片文本字段同样渲染公式（KaTeX 本地托管）。
+        text.innerHTML = renderRichMarkdown(formatted);
+      } else {
+        text.textContent = formatted;
+      }
       container.append(text);
       return;
     }
@@ -1527,6 +1725,34 @@
     const shortLabels = { ag01: "研究洞察", ag02: "实验设计", ag03: "结果验证", ag04: "学术产出" };
     return `${shortLabels[agentKey] || String(agentKey || "").toUpperCase()}-${firstPrompt || "新任务"}`;
   }
+  // P038：KaTeX 公式渲染——在 renderMarkdown 之前用占位符摘出 $$...$$ / $...$，
+  // 渲染后还原为 katex HTML。throwOnError=false，渲染失败或非公式文本（如价格
+  // "$100 和 $200"）按原文保留；KaTeX 未加载完成时同样降级为原文。
+  function looksLikeLatex(tex) {
+    return /[\\^_{}]|\bfrac\b|\bsum\b|\bint\b/.test(tex);
+  }
+  function renderRichMarkdown(value) {
+    const source = String(value || "");
+    const stash = [];
+    const withPlaceholders = source
+      .replace(/\$\$([^$]+?)\$\$/g, (_, tex) => { stash.push({ tex, display: true }); return `\uE000${stash.length - 1}\uE001`; })
+      .replace(/\$([^$\n]+?)\$/g, (_, tex) => { stash.push({ tex, display: false }); return `\uE000${stash.length - 1}\uE001`; });
+    let html = renderMarkdown(withPlaceholders);
+    if (!stash.length) return html;
+    stash.forEach((item, index) => {
+      const placeholder = `\uE000${index}\uE001`;
+      let replacement = null;
+      if (looksLikeLatex(item.tex) && window.katex) {
+        try {
+          replacement = window.katex.renderToString(item.tex, { throwOnError: false, displayMode: item.display, output: "html" });
+        } catch (_error) {
+          replacement = null;
+        }
+      }
+      html = html.split(placeholder).join(replacement || escapeHtml(`$${item.tex}$`));
+    });
+    return html;
+  }
   function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   }
@@ -1681,12 +1907,12 @@
     bubble.append(buildCopyButton(() => text));
     row.append(avatar, bubble); chatMessages.append(row);
     if (options.animate === false) {
-      content.innerHTML = renderMarkdown(text);
+      content.innerHTML = renderRichMarkdown(text);
       chatMessages.scrollTop = chatMessages.scrollHeight;
       return;
     }
     let index = 0;
-    const step = () => { content.innerHTML = renderMarkdown(text.slice(0, index)); index += Math.max(1, Math.ceil(text.length / 120)); if (index <= text.length) window.setTimeout(step, 16); else content.innerHTML = renderMarkdown(text); chatMessages.scrollTop = chatMessages.scrollHeight; };
+    const step = () => { content.innerHTML = renderRichMarkdown(text.slice(0, index)); index += Math.max(1, Math.ceil(text.length / 120)); if (index <= text.length) window.setTimeout(step, 16); else content.innerHTML = renderRichMarkdown(text); chatMessages.scrollTop = chatMessages.scrollHeight; };
     step();
   }
 
@@ -1875,16 +2101,16 @@
       items.forEach((entry) => group.append(renderItem(entry)));
       panel.append(group);
     };
-    appendGroup("主要产出", result.artifacts, (artifact) => {
-      const details = document.createElement("details");
-      const title = document.createElement("summary");
-      title.textContent = artifact.title || artifact.artifact_type || "未命名产物";
-      const summary = document.createElement("p");
-      summary.textContent = artifact.summary || "暂无摘要。";
-      details.append(title, summary, readableArtifactContent(artifact));
-      renderTraceabilityRow(details, artifact); // F3：溯源徽标行（OBJ-* 可点击）
-      return details;
-    });
+    if (Array.isArray(result.artifacts) && result.artifacts.length) {
+      // P039：主要产出按 artifact_type 分组（组标题带类型与数量徽标），替代原逐条平铺。
+      const group = document.createElement("div");
+      group.className = "chat-result-group";
+      const title = document.createElement("h4");
+      title.textContent = "主要产出";
+      group.append(title);
+      renderArtifactsByType(group, result.artifacts);
+      panel.append(group);
+    }
     appendGroup("证据", result.evidence, (evidence) => {
       const details = document.createElement("details");
       const title = document.createElement("summary");
@@ -2653,6 +2879,55 @@
     state.thinkingRow = null;
   }
   byId("logout").addEventListener("click", () => byId("logout-modal").classList.remove("hidden"));
+  // P040：使用指南入口——占位骨架模态，后续填充正式文档。
+  byId("guide-button").addEventListener("click", openGuideModal);
+
+  function openGuideModal() {
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop evidence-panel-backdrop";
+    backdrop.id = "guide-modal";
+    const panel = document.createElement("div");
+    panel.className = "profile-modal guide-panel";
+    const header = document.createElement("div");
+    header.className = "profile-modal-header";
+    const headingBox = document.createElement("div");
+    const heading = document.createElement("h2");
+    heading.textContent = "使用指南";
+    const subtitle = document.createElement("p");
+    subtitle.textContent = "智研工坊 · 从上传文献到论文产出的完整流程";
+    headingBox.append(heading, subtitle);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "icon-button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "关闭使用指南");
+    close.addEventListener("click", () => backdrop.remove());
+    header.append(headingBox, close);
+    panel.append(header);
+    const sections = [
+      ["快速开始", "新建项目 → 填写项目资料 → 上传文献 → 在对应 Agent 中用自然语言描述任务。"],
+      ["三案例演示流程", "案例 A：研究洞察 → 实验设计 → 结果验证 → 学术产出；案例 B/C 的分步操作说明。"],
+      ["ProjectMemory 与证据链", "待确认建议 → 用户确认 → 项目知识 → 可引用/可作废；每条结论可溯源到 FILE-* 与页码。"],
+      ["常见问题", "Agent 与 Spark 的路由分工、公式渲染、产物导出与失败重试等使用问题。"],
+    ];
+    sections.forEach(([title, hint]) => {
+      const section = document.createElement("section");
+      section.className = "guide-section";
+      const h3 = document.createElement("h3");
+      h3.textContent = title;
+      const placeholder = document.createElement("p");
+      placeholder.className = "guide-placeholder";
+      placeholder.textContent = "内容建设中";
+      const hintLine = document.createElement("p");
+      hintLine.className = "guide-hint";
+      hintLine.textContent = hint;
+      section.append(h3, placeholder, hintLine);
+      panel.append(section);
+    });
+    backdrop.append(panel);
+    backdrop.addEventListener("click", (event) => { if (event.target === backdrop) backdrop.remove(); });
+    document.body.append(backdrop);
+  }
   byId("logout-cancel").addEventListener("click", () => byId("logout-modal").classList.add("hidden"));
   byId("logout-confirm").addEventListener("click", async () => { document.body.classList.add("signed-out"); await requestJson("/api/auth/logout", { method: "POST" }).catch(() => null); window.setTimeout(() => window.location.assign("/login"), 220); });
   byId("attach-button").addEventListener("click", () => byId("attachment-input").click());

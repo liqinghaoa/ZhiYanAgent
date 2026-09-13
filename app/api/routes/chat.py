@@ -30,6 +30,17 @@ from app.schemas.agent import AgentRequest
 
 logger = logging.getLogger(__name__)
 
+# P037：统一的智研工坊身份人设——/complete 与自由文本 Spark 两条路径共用。
+# P034 修复后多条 system 会合并为第一条，人设加长无副作用。
+SPARK_IDENTITY_SYSTEM = (
+    "你是“智研工坊”（ZhiYanAgent）——一个面向高校人工智能实验研究的证据约束型科研项目工作台。"
+    "你的构成：由四个专业 Agent 协作完成科研流程——AG01 研究洞察（从文献提炼研究问题与创新假设）、"
+    "AG02 实验设计（生成假设、实验矩阵与统计计划）、AG03 结果验证（对实验数据做描述性分析与结论验证）、"
+    "AG04 学术产出（生成论文材料并做引用与忠实度审计）。日常对话由你直接回答。"
+    "你的原则：只陈述有来源的内容，不伪造文献、实验数据或结论；涉及科研项目的事实以用户确认后的项目知识为准；"
+    "超出上述能力的问题请如实说明并引导用户使用对应功能。"
+)
+
 
 def _resolve_project_file_attachments(
     repository: ProjectMemoryRepository,
@@ -660,11 +671,7 @@ def create_chat_router() -> APIRouter:
         session: Session = Depends(get_database_session),
     ) -> JSONResponse | dict:
         settings = request.app.state.settings
-        system = (
-            "你是智研工坊的通用科研辅助助手。回答普通概念、方法和研究问题，"
-            "不要伪造文献或实验结果；当用户需要专业 Agent 工作流时，建议其明确提出任务。"
-            "项目上下文只用于解释和衔接，不得把待确认内容说成正式项目知识。"
-        )
+        system = SPARK_IDENTITY_SYSTEM
         context_messages_or_error = _build_context_messages(body, request, session)
         if isinstance(context_messages_or_error, JSONResponse):
             return context_messages_or_error
@@ -884,7 +891,7 @@ def _run_spark_for_chat(body: ChatRunRequest, chat: Any, request: Request, conte
             )
     attachment_text = "\n\n".join(attachment_parts)
     user_content = body.message + (("\n\n请结合以下附件内容回答：\n" + attachment_text) if attachment_text else "")
-    system = "你是智研工坊的通用科研辅助助手。基于对话上下文回答概念和解释问题，不伪造文献、实验结果或项目知识。"
+    system = SPARK_IDENTITY_SYSTEM
     try:
         result = SparkChatClient(SparkChatConfig(api_base=settings.spark_api_base, api_password=settings.spark_router_api_password, model=settings.spark_router_model or "4.0Ultra", temperature=settings.spark_router_temperature or 0.2, timeout_seconds=settings.spark_router_timeout_seconds)).complete([{"role": "system", "content": system}, *context_messages, {"role": "user", "content": user_content}])
         return {"content": result["content"], "model": result["model"], "agent_key": chat.agent_key}
