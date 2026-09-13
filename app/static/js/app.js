@@ -1,6 +1,6 @@
 (() => {
   const CLIENT_REQUEST_TIMEOUT_MS = 12 * 60 * 1000;
-  const state = { project: null, activeRequest: null, backgroundRun: null, tasks: [], selectedContext: new Set(), selectedPendingUpdates: new Set(), pendingSourceTaskId: null, thinkingRow: null, chatSending: false, pendingComposerDraft: "", lastRequestWasCancelled: false, memoryTab: "project", memoryItems: [], versionHistory: [] };
+  const state = { project: null, activeRequest: null, backgroundRun: null, tasks: [], selectedContext: new Set(), selectedPendingUpdates: new Set(), pendingSourceTaskId: null, thinkingRow: null, chatSending: false, pendingComposerDraft: "", lastRequestWasCancelled: false, memoryTab: "project", memoryItems: [], versionHistory: [], ag03Mapping: null, ag03MappingConfirmed: false };
   const demoAgents = {
     ag01: { title: "AG01 研究洞察", buttonId: "run-ag01-demo", stateId: "ag01-demo-call-state" },
     ag02: { title: "AG02 实验设计", buttonId: "run-ag02", stateId: "ag02-call-state" },
@@ -32,6 +32,67 @@
     if (/重新运行|再次运行|重新生成|执行\s*AG0[1-4]|调用\s*AG0[1-4]/i.test(prompt)) return true;
     if (explanationPattern.test(prompt)) return false;
     return Boolean(specialistPatterns[agentKey]?.test(prompt));
+  }
+  // P049：按"命中词长度加权"给某 Agent 的任务特征打分——具体长词（结果与讨论/实验矩阵）
+  // 比泛词（生成/研究/设计）更能说明任务归属。
+  function scoreAgentTask(key, prompt) {
+    const pattern = specialistPatterns[key];
+    if (!pattern) return 0;
+    const matches = String(prompt).match(new RegExp(pattern.source, "gi"));
+    return matches ? matches.reduce((total, matched) => total + matched.length, 0) : 0;
+  }
+  // P049：跨 Agent 任务识别——命中"非当前会话 Agent"的任务特征时返回该 Agent key。
+  // 解释类问题不触发（优先保证轻量问答）；仅当其他 Agent 特征不弱于当前 Agent 时才提示切换。
+  function detectCrossAgentTask(agentKey, prompt) {
+    const explicit = String(prompt).match(/执行\s*(AG0[1-4])|调用\s*(AG0[1-4])/i);
+    if (explicit) {
+      const requested = (explicit[1] || explicit[2] || "").toLowerCase();
+      return requested && requested !== agentKey ? requested : null;
+    }
+    if (explanationPattern.test(prompt)) return null;
+    const currentScore = scoreAgentTask(agentKey, prompt);
+    let bestKey = null;
+    let bestScore = 0;
+    Object.keys(specialistPatterns).forEach((key) => {
+      if (key === agentKey) return;
+      const score = scoreAgentTask(key, prompt);
+      if (score > bestScore) { bestScore = score; bestKey = key; }
+    });
+    if (bestScore > 0 && bestScore >= currentScore) return bestKey;
+    return null;
+  }
+  // P049：切换确认弹窗——"切换到 AGxx 并运行 / 仍然直接问答"，返回 "switch" | "answer"。
+  function confirmCrossAgentTask(agentKey) {
+    return new Promise((resolve) => {
+      const label = agentLabels[agentKey] || agentKey.toUpperCase();
+      const backdrop = document.createElement("div");
+      backdrop.className = "modal-backdrop evidence-panel-backdrop";
+      const panel = document.createElement("div");
+      panel.className = "profile-modal cross-agent-panel";
+      const heading = document.createElement("h2");
+      heading.textContent = "检测到其他 Agent 的任务";
+      const description = document.createElement("p");
+      description.textContent = `这条输入看起来是「${label}」的任务，是否切换到 ${label} 并运行工作流？`;
+      const note = document.createElement("p");
+      note.className = "guide-hint";
+      note.textContent = "切换后将产出结构化产物与待确认建议；选择直接问答则按普通对话回答，不产生工作流产物与项目知识。";
+      const actions = document.createElement("div");
+      actions.className = "cross-agent-actions";
+      const switchButton = document.createElement("button");
+      switchButton.type = "button";
+      switchButton.textContent = `切换到 ${label} 并运行`;
+      switchButton.addEventListener("click", () => { backdrop.remove(); resolve("switch"); });
+      const answerButton = document.createElement("button");
+      answerButton.type = "button";
+      answerButton.className = "secondary-button";
+      answerButton.textContent = "仍然直接问答";
+      answerButton.addEventListener("click", () => { backdrop.remove(); resolve("answer"); });
+      backdrop.addEventListener("click", (event) => { if (event.target === backdrop) { backdrop.remove(); resolve("answer"); } });
+      actions.append(switchButton, answerButton);
+      panel.append(heading, description, note, actions);
+      backdrop.append(panel);
+      document.body.append(backdrop);
+    });
   }
   const byId = (id) => document.getElementById(id);
   const message = byId("result-message");
@@ -233,7 +294,7 @@
     byId("review-pending-count").textContent = String(review.pending_update_count);
     const latest = review.latest_version_record;
     byId("review-latest-version").textContent = latest
-      ? `${latest.change_type}（版本 ${latest.project_version}）`
+      ? `${latest.change_type_label || latest.change_type}（版本 ${latest.project_version}）`
       : "暂无";
     const formatCounts = (counts) => {
       if (!counts || !Object.keys(counts).length) return "暂无";
@@ -326,7 +387,67 @@
       label.append(checkbox, copy);
       container.append(label);
     });
+    // P047：批量作废入口——复用 P036 勾选状态，一次调用仅产生一个项目版本。
+    if (options.withBulkDeprecate) {
+      const actions = document.createElement("div");
+      actions.className = "memory-bulk-actions";
+      const bulkButton = document.createElement("button");
+      bulkButton.type = "button";
+      bulkButton.className = "memory-bulk-deprecate";
+      bulkButton.id = "memory-bulk-deprecate";
+      bulkButton.addEventListener("click", async () => {
+        const project = state.project;
+        const objectIds = [...state.selectedContext].filter((ref) => !String(ref).startsWith("project-"));
+        if (!project || !objectIds.length) { showMessage("请先勾选要作废的知识条目。", true); return; }
+        if (!window.confirm(`将作废选中的 ${objectIds.length} 个对象；项目版本将递增一次，历史版本仍保留。确定继续？`)) return;
+        bulkButton.disabled = true;
+        try {
+          const result = await requestJson(
+            `/api/projects/${encodeURIComponent(project.project_id)}/objects/deprecate-batch`,
+            { method: "POST", body: JSON.stringify({ object_ids: objectIds }) }
+          );
+          const deprecated = Array.isArray(result?.deprecated) ? result.deprecated : [];
+          const skipped = Array.isArray(result?.skipped) ? result.skipped : [];
+          if (typeof result?.project_version === "number") project.project_version = result.project_version;
+          deprecated.forEach((id) => state.selectedContext.delete(id));
+          showMessage(
+            deprecated.length
+              ? `已作废 ${deprecated.length} 个对象${skipped.length ? `，跳过 ${skipped.length} 个已作废项` : ""}；项目版本 → ${result.project_version}。`
+              : "所选对象均已处于作废状态，未产生新版本。"
+          );
+          await refreshWorkspaceData(project.project_id);
+        } catch (error) {
+          showMessage(menuActionErrorText(error), true);
+        } finally {
+          syncBulkDeprecateButton();
+        }
+      });
+      actions.append(bulkButton);
+      container.append(actions);
+      syncBulkDeprecateButton();
+    }
     renderContextSelection();
+  }
+
+  // P047：批量作废按钮的文案与禁用态随勾选数量同步。
+  function syncBulkDeprecateButton() {
+    const bulkButton = byId("memory-bulk-deprecate");
+    if (!bulkButton) return;
+    const count = [...state.selectedContext].filter((ref) => !String(ref).startsWith("project-")).length;
+    bulkButton.textContent = count ? `作废选中 ${count} 项` : "作废选中项";
+    bulkButton.disabled = count === 0;
+  }
+
+  // P045：ISO 时间 → 本地时区 YYYY-MM-DD HH:mm（无时区后缀按 UTC 补 Z，与 P008 同口径）。
+  function formatLocalDateTime(value) {
+    if (!value) return "";
+    const raw = String(value);
+    const normalized = /(?:Z|z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : raw + "Z";
+    const timestamp = Date.parse(normalized);
+    if (!Number.isFinite(timestamp)) return raw;
+    const date = new Date(timestamp);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
   function renderVersionHistory(items) {
@@ -337,12 +458,30 @@
     }
     items.forEach((item) => {
       const details = document.createElement("details"); details.className = "memory-version-item";
-      const summary = document.createElement("summary"); summary.textContent = `版本 ${item.project_version} · ${item.change_type || "已确认更新"}`;
+      const summary = document.createElement("summary");
+      // P045：优先展示中文变更类型标签。
+      summary.textContent = `版本 ${item.project_version} · ${item.change_type_label || item.change_type || "已确认更新"}`;
       const description = document.createElement("p"); description.textContent = item.change_summary || "未提供变更摘要。";
       const meta = document.createElement("small");
-      const changed = Array.isArray(item.changed_object_ids) && item.changed_object_ids.length ? `对象：${item.changed_object_ids.join("、")}` : "仅项目资料变更";
-      meta.textContent = `${changed}｜来源：${item.source_agent || "用户"}｜${item.created_at || ""}`;
-      details.append(summary, description, meta); container.append(details);
+      // P045：受影响对象以中文摘要聚合展示，来源与时间本地化。
+      const objectsText = item.changed_object_labels
+        ? `对象：${item.changed_object_labels}`
+        : (Array.isArray(item.changed_object_ids) && item.changed_object_ids.length ? `对象：${item.changed_object_ids.join("、")}` : "仅项目资料变更");
+      meta.textContent = `${objectsText}｜来源：${item.source_agent_label || item.source_agent || "用户"}｜${formatLocalDateTime(item.created_at)}`;
+      details.append(summary, description, meta);
+      // P045：原始对象 ID 收进审计折叠（保留完整可追溯）。
+      const rawIds = Array.isArray(item.changed_object_ids) && item.changed_object_ids.length ? item.changed_object_ids.join("、") : "";
+      if (rawIds) {
+        const raw = document.createElement("details");
+        raw.className = "memory-version-raw";
+        const rawSummary = document.createElement("summary");
+        rawSummary.textContent = "查看原始对象 ID（审计）";
+        const rawBody = document.createElement("small");
+        rawBody.textContent = rawIds;
+        raw.append(rawSummary, rawBody);
+        details.append(raw);
+      }
+      container.append(details);
     });
   }
 
@@ -380,7 +519,7 @@
       renderSelectableMemoryItems(
         state.memoryItems.filter((item) => !String(item.ref || "").startsWith("project-")),
         "当前没有可引用的已确认知识。",
-        { onDeprecate: deprecateKnowledgeObject, withSelectAll: true }
+        { onDeprecate: deprecateKnowledgeObject, withSelectAll: true, withBulkDeprecate: true }
       );
       subtitle.textContent = "仅显示经用户或专家确认的正式项目对象。";
       note.textContent = "勾选后仅应用到下一条消息；待确认建议不会自动加入。";
@@ -502,6 +641,7 @@
   function updateMemoryApplyButton() {
     // P018："应用到本条消息"随选中状态禁用并显示数量；非项目对话与历史版本保持禁用。
     const apply = byId("memory-apply");
+    syncBulkDeprecateButton(); // P047：批量作废按钮同步（存在时）
     if (!apply) return;
     if (!state.project || state.memoryTab === "history") {
       apply.disabled = true;
@@ -679,6 +819,8 @@
   function renderVisiblePendingUpdates(pendingUpdates) {
     const list = byId("pending-review-list");
     if (!list) return;
+    // P046："全部纳入"需要当前可见建议列表。
+    state.visiblePendingUpdates = Array.isArray(pendingUpdates) ? pendingUpdates : [];
     const availableIds = new Set(pendingUpdates.map((update) => update.update_id));
     state.selectedPendingUpdates = new Set(
       [...state.selectedPendingUpdates].filter((updateId) => availableIds.has(updateId))
@@ -746,6 +888,32 @@
     count.textContent = selected ? `已选择 ${selected} 条` : "未选择";
     button.disabled = !selected;
     button.textContent = selected ? `确认选中 ${selected} 条建议` : "确认选中建议";
+    // P046："全部纳入"一键勾选当前全部待处理建议（复用 confirm-batch，不新增后端接口）。
+    const items = Array.isArray(state.visiblePendingUpdates) ? state.visiblePendingUpdates : [];
+    let selectAll = byId("pending-select-all");
+    if (!selectAll && button.parentNode) {
+      selectAll = document.createElement("button");
+      selectAll.type = "button";
+      selectAll.id = "pending-select-all";
+      selectAll.className = "secondary-button";
+      selectAll.addEventListener("click", () => {
+        const visible = Array.isArray(state.visiblePendingUpdates) ? state.visiblePendingUpdates : [];
+        if (!visible.length) return;
+        const allSelected = state.selectedPendingUpdates.size === visible.length;
+        state.selectedPendingUpdates.clear();
+        if (!allSelected) visible.forEach((update) => state.selectedPendingUpdates.add(update.update_id));
+        document.querySelectorAll("#pending-review-list input[type=checkbox]").forEach((checkbox) => {
+          checkbox.checked = !allSelected;
+        });
+        updatePendingSelectionControls();
+      });
+      button.parentNode.insertBefore(selectAll, button);
+    }
+    if (selectAll) {
+      const allSelected = items.length > 0 && state.selectedPendingUpdates.size === items.length;
+      selectAll.textContent = allSelected ? "取消全选" : `全部纳入（${items.length}）`;
+      selectAll.disabled = items.length === 0;
+    }
   }
 
   async function confirmSelectedPendingUpdates() {
@@ -1640,25 +1808,218 @@
   const chatInput = byId("chat-input");
   let pendingAttachments = [];
   let runRecoveryTimer = null;
+  let composerDraftTimer = null;
+
+  // P043：草稿存储键——按当前对话/任务/项目定位，刷新后按同一键恢复。
+  function composerDraftKey() {
+    const scope = chatState.chatId || chatState.taskId || chatState.projectId || "default";
+    return `zhiyan-composer-draft:${scope}`;
+  }
+  // P043：草稿持久化（文字 + 附件引用 + 上下文引用）；immediate=true 时立即写入。
+  function saveComposerDraft(immediate = false) {
+    if (!chatState.chatId && !chatState.taskId && !chatState.projectId) return;
+    const write = () => {
+      try {
+        const payload = {
+          text: String(chatInput.value || ""),
+          attachments: pendingAttachments
+            .filter((item) => item && item.file_id)
+            .map((item) => ({ file_id: item.file_id, name: item.name || "", mime_type: item.mime_type || "", parse_status: item.parse_status || "parsed" })),
+          context_refs: [...state.selectedContext],
+          saved_at: new Date().toISOString(),
+        };
+        window.localStorage.setItem(composerDraftKey(), JSON.stringify(payload));
+      } catch (_error) { /* 存储不可用时静默降级为纯内存草稿 */ }
+    };
+    window.clearTimeout(composerDraftTimer);
+    if (immediate) { write(); return; }
+    composerDraftTimer = window.setTimeout(write, 400);
+  }
+  // P043：发送成功/手动清空后移除草稿存储。
+  function clearComposerDraft() {
+    try { window.localStorage.removeItem(composerDraftKey()); } catch (_error) { /* noop */ }
+  }
+  // P043：页面/会话加载时恢复草稿；附件项校验 file_id 有效性，失效项移除并提示。
+  async function restoreComposerDraft() {
+    let draft = null;
+    try {
+      const raw = window.localStorage.getItem(composerDraftKey());
+      if (raw) draft = JSON.parse(raw);
+    } catch (_error) { draft = null; }
+    if (!draft || typeof draft !== "object") return;
+    if (typeof draft.text === "string" && draft.text && !chatInput.value) {
+      chatInput.value = draft.text;
+      chatInput.style.height = "auto";
+      chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + "px";
+    }
+    if (Array.isArray(draft.context_refs) && draft.context_refs.length) {
+      draft.context_refs.forEach((ref) => { if (typeof ref === "string") state.selectedContext.add(ref); });
+      renderContextSelection();
+      updateMemoryApplyButton();
+    }
+    const draftAttachments = Array.isArray(draft.attachments) ? draft.attachments.filter((item) => item && item.file_id) : [];
+    if (draftAttachments.length && !chatState.projectId) {
+      showMessage("草稿中的附件需要项目环境，暂未恢复。", true);
+    } else if (draftAttachments.length) {
+      try {
+        const body = await requestJson(`/api/projects/${encodeURIComponent(chatState.projectId)}/files`);
+        const available = new Set((body?.files || []).map((file) => file.file_id));
+        const valid = draftAttachments.filter((item) => available.has(item.file_id));
+        const removedCount = draftAttachments.length - valid.length;
+        pendingAttachments = valid.map((item) => ({ file_id: item.file_id, name: item.name || item.file_id, mime_type: item.mime_type || "", parse_status: item.parse_status || "parsed" }));
+        if (removedCount > 0) showMessage(`部分附件已不可用，已移除 ${removedCount} 项。`, true);
+      } catch (_error) {
+        pendingAttachments = draftAttachments.map((item) => ({ file_id: item.file_id, name: item.name || item.file_id, mime_type: "", parse_status: "parsed" }));
+      }
+      pendingAttachments.forEach((item) => registerAttachmentForMappingInference(item, item));
+    }
+    renderAttachmentChips();
+    updateSendButtonState();
+  }
   async function readPendingAttachments() {
-    const files = [...(byId("attachment-input")?.files || [])];
-    if (!files.length) return [];
-    if (!chatState.projectId) throw new Error("请先创建或打开项目，再上传研究文件。");
-    return Promise.all(files.map(async (file) => {
-      const form = new FormData();
-      form.append("file", file, file.name);
-      form.append("purpose", "project_material");
-      const response = await fetch(`/api/projects/${encodeURIComponent(chatState.projectId)}/files`, { method: "POST", body: form });
-      let body = {};
-      try { body = await response.json(); } catch (_error) { /* use a stable UI message below */ }
-      if (!response.ok || !body.file) throw new Error(body.message || body.error || "文件上传失败。");
-      return {
-        file_id: body.file.file_id,
-        name: body.file.file_name,
-        mime_type: body.file.mime_type,
-        parse_status: body.file.parse_status,
-      };
+    // P043：附件在"选择时"已完成上传（草稿可持久化 + 发送免重复上传），这里直接引用 file_id。
+    const ready = pendingAttachments.filter((item) => item && item.file_id && item.parse_status !== "failed");
+    const failedCount = pendingAttachments.filter((item) => item && item.parse_status === "failed").length;
+    if (failedCount > 0) showMessage(`有 ${failedCount} 个附件上传失败，本次发送将跳过；可移除后重试。`, true);
+    return ready.map((item) => ({
+      file_id: item.file_id,
+      name: item.name || item.file_id,
+      mime_type: item.mime_type || "",
+      parse_status: item.parse_status || "parsed",
     }));
+  }
+
+  // P050：AG03 结果字段映射的同义词表（与后端 _parse_result_mapping 的别名保持兼容）。
+  const AG03_MAPPING_SYNONYMS = {
+    experiment_id_column: ["experiment_id", "exp_id", "experiment", "实验编号", "实验id", "实验"],
+    metric_name_column: ["metric_id", "metric_name", "metric", "指标"],
+    value_column: ["value", "数值", "score", "值"],
+    case_id_column: ["case_id", "sample", "样本", "病例"],
+  };
+  // P030：可选列（命中则附加映射；未命中不影响四列推断成功）。
+  const AG03_OPTIONAL_MAPPING_SYNONYMS = {
+    demo_only_column: ["demo_only", "demo", "演示数据", "演示标记"],
+    method_id_column: ["method_id", "method", "方法"],
+  };
+  const AG03_MAPPING_LABELS = {
+    experiment_id_column: "实验 ID",
+    metric_name_column: "指标",
+    value_column: "数值",
+    case_id_column: "样本",
+    demo_only_column: "演示标记",
+    method_id_column: "方法",
+  };
+
+  // P050：按同义词表从表头列名推断四列映射；任一类未命中即视为推断失败。
+  // P030：可选列（demo_only/method_id）命中则附加进映射。
+  function inferMappingFromColumns(columns) {
+    if (!Array.isArray(columns) || !columns.length) return null;
+    const normalized = new Map();
+    columns.forEach((column) => normalized.set(String(column).trim().toLowerCase(), String(column)));
+    const mapping = {};
+    for (const [targetKey, synonyms] of Object.entries(AG03_MAPPING_SYNONYMS)) {
+      const hit = synonyms.map((item) => item.toLowerCase()).find((synonym) => normalized.has(synonym));
+      if (!hit) return null;
+      mapping[targetKey] = normalized.get(hit);
+    }
+    for (const [targetKey, synonyms] of Object.entries(AG03_OPTIONAL_MAPPING_SYNONYMS)) {
+      const hit = synonyms.map((item) => item.toLowerCase()).find((synonym) => normalized.has(synonym));
+      if (hit) mapping[targetKey] = normalized.get(hit);
+    }
+    return mapping;
+  }
+  // P050：映射对象 → 手写映射段文本（与后端解析格式完全一致）。
+  function formatMappingSegment(mapping) {
+    return Object.entries(AG03_MAPPING_LABELS)
+      .filter(([key]) => mapping && mapping[key])
+      .map(([key, label]) => `${label}=${mapping[key]}`)
+      .join("；");
+  }
+  // P050：提示条渲染——成功展示待确认映射，失败给出格式指引。
+  function renderMappingSuggestion() {
+    const composer = byId("chat-composer");
+    if (!composer) return;
+    let holder = byId("mapping-suggestion");
+    const suggestion = state.ag03Mapping;
+    if (!suggestion) {
+      if (holder) holder.remove();
+      return;
+    }
+    if (!holder) {
+      holder = document.createElement("div");
+      holder.id = "mapping-suggestion";
+      holder.className = "mapping-suggestion";
+      const chips = byId("composer-context-chips");
+      if (chips && chips.parentNode === composer) chips.after(holder);
+      else composer.prepend(holder);
+    }
+    holder.replaceChildren();
+    holder.classList.toggle("failed", Boolean(suggestion.failed));
+    const text = document.createElement("div");
+    if (suggestion.failed) {
+      text.textContent = "未能自动识别字段映射，请按「结果字段映射：实验 ID=列名；指标=列名；数值=列名；样本=列名」格式填写。";
+      holder.append(text);
+      return;
+    }
+    text.textContent = `已识别字段映射：${formatMappingSegment(suggestion.mapping)}（来自 ${suggestion.fileName || "附件"}）`;
+    const actions = document.createElement("div");
+    actions.className = "mapping-actions";
+    const confirmButton = document.createElement("button");
+    confirmButton.type = "button";
+    confirmButton.textContent = state.ag03MappingConfirmed ? "已启用（点击取消）" : "确认使用";
+    confirmButton.addEventListener("click", () => {
+      state.ag03MappingConfirmed = !state.ag03MappingConfirmed;
+      renderMappingSuggestion();
+      showMessage(state.ag03MappingConfirmed ? "发送时将自动附加字段映射段（等效手写映射）。" : "已取消自动附加字段映射。");
+    });
+    const modifyButton = document.createElement("button");
+    modifyButton.type = "button";
+    modifyButton.textContent = "修改";
+    modifyButton.addEventListener("click", () => {
+      const edited = window.prompt("按「实验 ID=列名；指标=列名；数值=列名；样本=列名」修改映射：", formatMappingSegment(suggestion.mapping));
+      if (edited === null) return;
+      const parsed = {};
+      edited.split(/[；;，,\n]+/).forEach((part) => {
+        const match = part.match(/^\s*([^=:：]+?)\s*[=:：]\s*(.+?)\s*$/);
+        if (!match) return;
+        const key = Object.entries(AG03_MAPPING_LABELS).find(([, label]) => label === match[1].trim() || label.replace(/\s/g, "") === match[1].replace(/\s/g, ""));
+        if (key) parsed[key[0]] = match[2].trim();
+      });
+      if (Object.keys(parsed).length < 4) { showMessage("映射需包含实验 ID、指标、数值、样本四项，请检查后重试。", true); return; }
+      state.ag03Mapping = { mapping: parsed, columns: suggestion.columns, fileId: suggestion.fileId, fileName: suggestion.fileName };
+      state.ag03MappingConfirmed = true;
+      renderMappingSuggestion();
+      showMessage("映射已更新并启用。");
+    });
+    const ignoreButton = document.createElement("button");
+    ignoreButton.type = "button";
+    ignoreButton.textContent = "忽略";
+    ignoreButton.addEventListener("click", () => {
+      state.ag03Mapping = null;
+      state.ag03MappingConfirmed = false;
+      renderMappingSuggestion();
+    });
+    actions.append(confirmButton, modifyButton, ignoreButton);
+    holder.append(text, actions);
+  }
+  // P050：附件解析完成后的推断主入口（由 registerAttachmentForMappingInference 调用）。
+  function inferResultMappingFromAttachment(attachment, fileInfo) {
+    const parsed = (fileInfo && fileInfo.parsed) || (attachment && attachment.parsed) || null;
+    const tables = parsed && Array.isArray(parsed.tables) ? parsed.tables : null;
+    const columns = tables && tables[0] && Array.isArray(tables[0].columns) ? tables[0].columns : null;
+    if (!columns) return;
+    const mapping = inferMappingFromColumns(columns);
+    state.ag03Mapping = mapping
+      ? { mapping, columns, fileId: attachment.file_id, fileName: attachment.name }
+      : { failed: true, columns, fileId: attachment.file_id, fileName: attachment.name };
+    state.ag03MappingConfirmed = false;
+    renderMappingSuggestion();
+  }
+  // P050：映射推断入口（选择即上传后调用；占位声明保证加载顺序安全）。
+  function registerAttachmentForMappingInference(attachment, fileInfo) {
+    if (typeof inferResultMappingFromAttachment === "function") {
+      inferResultMappingFromAttachment(attachment, fileInfo);
+    }
   }
   async function openProjectChat(projectId, task = null) {
     chatState.projectId = projectId;
@@ -1769,6 +2130,37 @@
       .replace(/\*([^*]+)\*/g, "<em>$1</em>")
       .replace(/_([^_]+)_/g, "<em>$1</em>");
   }
+  // P048：表格行解析——首尾 | 可省略，单元格以 | 分隔；不足 2 列视为非表格行。
+  function parseMarkdownTableRow(line) {
+    const trimmed = String(line).trim();
+    if (!trimmed.includes("|")) return null;
+    const body = trimmed.replace(/^\|/, "").replace(/\|$/, "");
+    if (!body.trim()) return null;
+    const cells = body.split("|").map((cell) => cell.trim());
+    return cells.length >= 2 ? cells : null;
+  }
+  // P048：分隔行校验（|---|:--:|---:|）并解析对齐；不合法返回 null。
+  function parseMarkdownTableAlignments(cells) {
+    if (!Array.isArray(cells) || !cells.length) return null;
+    const alignments = [];
+    for (const cell of cells) {
+      // GFM 允许 1+ 个连字符（:-:、:--:、---: 均合法）。
+      if (!/^:?-+:?$/.test(cell)) return null;
+      if (cell.startsWith(":") && cell.endsWith(":")) alignments.push("center");
+      else if (cell.endsWith(":")) alignments.push("right");
+      else alignments.push("left");
+    }
+    return alignments;
+  }
+  // P048：GFM 表格渲染；单元格内容走 renderInlineMarkdown 保持转义安全。
+  function renderMarkdownTable(header, alignments, rows) {
+    const alignAttr = (index) => ` style="text-align:${alignments[index] || "left"}"`;
+    const head = `<thead><tr>${header.map((cell, index) => `<th${alignAttr(index)}>${renderInlineMarkdown(cell)}</th>`).join("")}</tr></thead>`;
+    const body = rows.length
+      ? `<tbody>${rows.map((row) => `<tr>${header.map((_, index) => `<td${alignAttr(index)}>${renderInlineMarkdown(row[index] || "")}</td>`).join("")}</tr>`).join("")}</tbody>`
+      : "";
+    return `<table>${head}${body}</table>`;
+  }
   function renderMarkdown(value) {
     const lines = String(value || "—").replace(/\r\n?/g, "\n").split("\n");
     const blocks = [];
@@ -1779,17 +2171,55 @@
     const flushParagraph = () => { if (paragraph.length) { blocks.push(`<p>${paragraph.map(renderInlineMarkdown).join("<br>")}</p>`); paragraph = []; } };
     const flushList = () => { if (listItems.length) { blocks.push(`<${listType}>${listItems.map((item) => `<li>${renderInlineMarkdown(item)}</li>`).join("")}</${listType}>`); listItems = []; listType = null; } };
     const flushCode = () => { if (codeLines) { blocks.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`); codeLines = null; } };
-    lines.forEach((line) => {
-      if (/^\s*```/.test(line)) { if (codeLines) flushCode(); else { flushParagraph(); flushList(); codeLines = []; } return; }
-      if (codeLines) { codeLines.push(line); return; }
-      const heading = line.match(/^\s*(#{1,3})\s+(.+?)\s*#*\s*$/);
-      if (heading) { flushParagraph(); flushList(); const level = heading[1].length; blocks.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`); return; }
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (/^\s*```/.test(line)) { if (codeLines) flushCode(); else { flushParagraph(); flushList(); codeLines = []; } continue; }
+      if (codeLines) { codeLines.push(line); continue; }
+      const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
+      if (heading) { flushParagraph(); flushList(); const level = heading[1].length; blocks.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`); continue; }
+      // P048：当前行为表头且下一行为合法分隔行才按表格渲染；否则回落段落（孤立 | 不误判）。
+      const headerCells = parseMarkdownTableRow(line);
+      if (headerCells && index + 1 < lines.length) {
+        const separatorCells = parseMarkdownTableRow(lines[index + 1]);
+        // 列数必须与表头一致（GFM 要求），同时避免把普通文本行误判为分隔行。
+        const alignments = separatorCells && separatorCells.length === headerCells.length ? parseMarkdownTableAlignments(separatorCells) : null;
+        if (alignments) {
+          flushParagraph(); flushList();
+          const rows = [];
+          let cursor = index + 2;
+          while (cursor < lines.length) {
+            const rowCells = parseMarkdownTableRow(lines[cursor]);
+            if (!rowCells) break;
+            rows.push(rowCells);
+            cursor += 1;
+          }
+          blocks.push(renderMarkdownTable(headerCells, alignments, rows));
+          index = cursor - 1;
+          continue;
+        }
+      }
+      // P048：引用块（连续 > 行合并）
+      const quote = line.match(/^\s*>\s?(.*)$/);
+      if (quote) {
+        flushParagraph(); flushList();
+        const quoteLines = [quote[1]];
+        let cursor = index + 1;
+        while (cursor < lines.length) {
+          const next = lines[cursor].match(/^\s*>\s?(.*)$/);
+          if (!next) break;
+          quoteLines.push(next[1]);
+          cursor += 1;
+        }
+        blocks.push(`<blockquote>${quoteLines.map((item) => renderInlineMarkdown(item)).join("<br>")}</blockquote>`);
+        index = cursor - 1;
+        continue;
+      }
       const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
       const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
-      if (unordered || ordered) { flushParagraph(); const type = unordered ? "ul" : "ol"; if (listType && listType !== type) flushList(); listType = type; listItems.push((unordered || ordered)[1]); return; }
-      if (!line.trim()) { flushParagraph(); flushList(); return; }
+      if (unordered || ordered) { flushParagraph(); const type = unordered ? "ul" : "ol"; if (listType && listType !== type) flushList(); listType = type; listItems.push((unordered || ordered)[1]); continue; }
+      if (!line.trim()) { flushParagraph(); flushList(); continue; }
       flushList(); paragraph.push(line);
-    });
+    }
     flushParagraph(); flushList(); flushCode();
     return blocks.join("") || "<p>—</p>";
   }
@@ -1873,7 +2303,7 @@
     const retryTag = Number.isInteger(result?.attempt_no) && result.attempt_no > 1 ? ` · 重试 #${result.attempt_no}` : "";
     meta.textContent = title + " · " + (result?.response_status || result?.call_state || "已处理") + retryTag;
     bubble.append(meta);
-    appendVisibleAgentResult(bubble, result);
+    appendVisibleAgentResult(bubble, result, options.runId || ""); // P051：历史渲染用消息记录 agent_run_id 兜底
     if (options.runTiming) appendRunTimingLine(bubble, options.runTiming); // P035：终态耗时与完成时间
     // F4：失败/需输入终态提供一键重试（复用既有 retry 端点与等待渲染链路）。
     if (result?.run_id && ["failed", "need_user_input", "cancelled"].includes(String(result.response_status || result.call_state)) && chatState.chatId) {
@@ -2058,7 +2488,7 @@
     backdrop.addEventListener("click", (event) => { if (event.target === backdrop) backdrop.remove(); });
     document.body.append(backdrop);
   }
-  function appendVisibleAgentResult(bubble, result) {
+  function appendVisibleAgentResult(bubble, result, fallbackRunId = "") {
     if (!result || (!result.call_state && !result.execution_mode)) return;
     const panel = document.createElement("section");
     panel.className = "chat-agent-result";
@@ -2078,7 +2508,9 @@
     panel.append(facts);
 
     // F2：产物区提供"导出 Markdown"入口（只读端点，文件名含 agent_key 与 run_id 尾段）。
-    if (result.run_id && Array.isArray(result.artifacts) && result.artifacts.length) {
+    // P051：历史渲染路径的 display_result 不含 run_id，改用消息记录携带的 agent_run_id 兜底。
+    const exportRunId = String(result.run_id || fallbackRunId || "").trim();
+    if (exportRunId && Array.isArray(result.artifacts) && result.artifacts.length) {
       const exportRow = document.createElement("div");
       exportRow.className = "chat-result-export-row";
       const exportButton = document.createElement("button");
@@ -2087,9 +2519,9 @@
       exportButton.textContent = "导出 Markdown";
       exportButton.setAttribute("aria-label", "导出本次运行产物为 Markdown 文档");
       exportButton.addEventListener("click", () => {
-        const runTail = String(result.run_id).split("-").pop();
+        const runTail = String(exportRunId).split("-").pop();
         const agentKey = String(result.agent_key || "agent").toUpperCase();
-        window.open(`/api/runs/${encodeURIComponent(result.run_id)}/export.md`, "_blank");
+        window.open(`/api/runs/${encodeURIComponent(exportRunId)}/export.md`, "_blank");
         showMessage(`正在导出 ${agentKey}-${runTail}.md（如未自动下载请检查浏览器拦截）。`);
       });
       exportRow.append(exportButton);
@@ -2303,7 +2735,7 @@
     state.project = null; chatState.projectId = null; chatState.taskId = null; chatState.chatId = chat.chatId || null; chatState.nonProjectId = chat.id; chatState.agentKey = chat.agentKey || "ag01";
     history.pushState({}, "", "/?chat=" + encodeURIComponent(chat.id)); byId("chat-title").textContent = chat.title; updateChatHeader(); chatMessages.replaceChildren();
     if (!(chat.messages || []).length) restoreWelcome();
-    else chat.messages.forEach((entry) => entry.role === "assistant" ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.displayResult || { response_status: "success" }, { animate: false, runTiming: entry.displayResult?.run_timing }) : appendChatMessage("user", stripAttachmentTail(entry.content), "", entry.attachments || null));
+    else chat.messages.forEach((entry) => entry.role === "assistant" ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.displayResult || { response_status: "success" }, { animate: false, runTiming: entry.displayResult?.run_timing, runId: entry.agent_run_id }) : appendChatMessage("user", stripAttachmentTail(entry.content), "", entry.attachments || null));
     renderNonProjectChats();
     applyActiveHighlight();
   }
@@ -2328,7 +2760,7 @@
       : null;
     if (!chatState.projectId && chatState.nonProjectId) {
       const chats = getNonProjectChats(); const chat = chats.find((entry) => entry.id === chatState.nonProjectId);
-      if (chat) { chat.messages = [...(chat.messages || []), { role, content, displayResult, attachments: attachmentMeta || [] }].slice(-200); saveNonProjectChats(chats); }
+      if (chat) { chat.messages = [...(chat.messages || []), { role, content, displayResult, attachments: attachmentMeta || [], agentRunId: displayResult?.run_id || null }].slice(-200); saveNonProjectChats(chats); } // P051：本地消息留存 run_id
       return;
     }
     if (!chatState.projectId || !chatState.taskId) return;
@@ -2338,12 +2770,13 @@
     await requestJson(`/api/projects/${encodeURIComponent(chatState.projectId)}/tasks/${encodeURIComponent(chatState.taskId)}/messages`, { method: "POST", body: JSON.stringify(body) });
   }
   async function loadChatHistory() {
+    void restoreComposerDraft(); // P043：恢复未发送草稿（文字/附件引用/上下文引用），覆盖所有打开会话的路径
     if (chatState.chatId) {
       const body = await requestJson(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/messages`);
       chatMessages.replaceChildren();
       if (!(body.messages || []).length) { restoreWelcome(); return; }
       (body.messages || []).forEach((entry) => entry.role === "assistant"
-        ? appendChatAssistant(entry.content, agentLabels[entry.source_type] || agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false, runTiming: entry.display_result?.run_timing })
+        ? appendChatAssistant(entry.content, agentLabels[entry.source_type] || agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false, runTiming: entry.display_result?.run_timing, runId: entry.agent_run_id })
         : appendChatMessage("user", stripAttachmentTail(entry.content), "", entry.attachments || entry.display_result?.attachments || null));
       recoverRunningChatRun();
       return;
@@ -2353,7 +2786,7 @@
     chatMessages.replaceChildren();
     if (!(body.messages || []).length) { restoreWelcome(); return; }
     (body.messages || []).forEach((entry) => entry.role === "assistant"
-      ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false, runTiming: entry.display_result?.run_timing })
+      ? appendChatAssistant(entry.content, agentLabels[chatState.agentKey], entry.display_result || { response_status: "success" }, { animate: false, runTiming: entry.display_result?.run_timing, runId: entry.agent_run_id })
       : appendChatMessage("user", stripAttachmentTail(entry.content), "", entry.attachments || entry.display_result?.attachments || null));
   }
   function renderBackgroundRunWait() {
@@ -2459,7 +2892,7 @@
       return null;
     }
     state.lastRequestWasCancelled = false;
-    if (typeof startThinking === "function") startThinking(label);
+    // P042：等待指示统一由"后台运行卡片"承担（含 F1 过程输出区），不再叠加 thinking 气泡。
     let finalFrame = null;
     try {
       const response = await fetch(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run/stream`, {
@@ -2684,15 +3117,18 @@
   function renderAttachmentChips(holder = byId("composer-context-chips")) {
     if (!holder) return;
     // P013：待发送附件预览条（文件名 + 移除 ×）。只重建附件 chips，不影响上下文 chips。
+    // P043：附件在选中时即上传，chips 展示上传/失败状态。
     holder.querySelectorAll(".attachment-chip").forEach((node) => node.remove());
     pendingAttachments.forEach((file, index) => {
       const chip = document.createElement("span"); chip.className = "context-chip attachment-chip";
-      const label = document.createElement("span"); label.className = "chip-label"; label.textContent = "附件：" + file.name;
-      const remove = document.createElement("button"); remove.type = "button"; remove.className = "chip-remove"; remove.textContent = "×"; remove.setAttribute("aria-label", "移除附件 " + file.name);
+      if (file.parse_status === "failed") chip.classList.add("attachment-chip-failed");
+      const statusSuffix = file.parse_status === "uploading" ? "（上传中…）" : (file.parse_status === "failed" ? "（上传失败）" : "");
+      const label = document.createElement("span"); label.className = "chip-label"; label.textContent = "附件：" + (file.name || "未命名") + statusSuffix;
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "chip-remove"; remove.textContent = "×"; remove.setAttribute("aria-label", "移除附件 " + (file.name || "未命名"));
       remove.addEventListener("click", () => {
         pendingAttachments.splice(index, 1);
-        syncAttachmentInputFiles();
         renderAttachmentChips();
+        saveComposerDraft(true); // P043：移除附件即时同步草稿
         showMessage(pendingAttachments.length ? `已移除附件，剩余 ${pendingAttachments.length} 个。` : "已移除全部待发送附件。");
       });
       chip.append(label, remove);
@@ -2936,15 +3372,49 @@
   byId("logout-cancel").addEventListener("click", () => byId("logout-modal").classList.add("hidden"));
   byId("logout-confirm").addEventListener("click", async () => { document.body.classList.add("signed-out"); await requestJson("/api/auth/logout", { method: "POST" }).catch(() => null); window.setTimeout(() => window.location.assign("/login"), 220); });
   byId("attach-button").addEventListener("click", () => byId("attachment-input").click());
-  byId("attachment-input").addEventListener("change", () => {
-    pendingAttachments = [...byId("attachment-input").files];
-    byId("composer-context-chips").dataset.attachments = pendingAttachments.map((file) => file.name).join("|");
-    renderAttachmentChips();
-    const names = pendingAttachments.map((file) => file.name);
-    showMessage(names.length ? ("已选择 " + names.length + " 个附件：" + names.join("、")) : "已取消附件选择。");
+  // P043：选择即上传——文件选中后立即换取 file_id（草稿可持久化、发送免重复上传）。
+  byId("attachment-input").addEventListener("change", async () => {
+    const files = [...(byId("attachment-input").files || [])];
+    byId("attachment-input").value = ""; // 允许再次选择同一文件
+    if (!files.length) { showMessage("已取消附件选择。"); return; }
+    if (!chatState.projectId) { showMessage("请先创建或打开项目，再上传研究文件。", true); return; }
+    for (const file of files) {
+      const placeholder = { file_id: "", name: file.name, mime_type: file.type || "", parse_status: "uploading" };
+      pendingAttachments.push(placeholder);
+      renderAttachmentChips();
+      try {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        form.append("purpose", "project_material");
+        const response = await fetch(`/api/projects/${encodeURIComponent(chatState.projectId)}/files`, { method: "POST", body: form });
+        let body = {};
+        try { body = await response.json(); } catch (_error) { /* 使用下方稳定文案 */ }
+        if (!response.ok || !body.file) throw new Error(body.message || body.error || "文件上传失败。");
+        Object.assign(placeholder, {
+          file_id: body.file.file_id,
+          name: body.file.file_name || file.name,
+          mime_type: body.file.mime_type || file.type || "",
+          parse_status: body.file.parse_status || "parsed",
+          parsed: body.file.parsed || null,
+        });
+        registerAttachmentForMappingInference(placeholder, body.file); // P050：附件解析完成后尝试推断 AG03 字段映射
+        showMessage(`已上传附件：${placeholder.name}`);
+      } catch (error) {
+        placeholder.parse_status = "failed";
+        showMessage(`${file.name} 上传失败：${error.message || "请重试"}`, true);
+      }
+      renderAttachmentChips();
+      updateSendButtonState();
+    }
+    saveComposerDraft(true);
   });
   byId("scroll-to-memory").addEventListener("click", openMemoryDrawer);
-  chatInput.addEventListener("input", () => { chatInput.style.height = "auto"; chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + "px"; updateSendButtonState(); });
+  chatInput.addEventListener("input", () => {
+    chatInput.style.height = "auto";
+    chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + "px";
+    updateSendButtonState();
+    saveComposerDraft(); // P043：输入内容 debounce 持久化
+  });
   // P021：页面初始无正文时发送按钮即为置灰状态。
   updateSendButtonState();
   chatInput.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); byId("chat-composer").requestSubmit(); } });
@@ -2960,7 +3430,7 @@
   });
   byId("chat-composer").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const prompt = chatInput.value.trim();
+    let prompt = chatInput.value.trim();
     if (!prompt) {
       // P021：不再静默返回——附件与勾选资料不能替代任务指令正文。
       showMessage("请先输入内容（附件与勾选资料不能替代任务指令）", true);
@@ -2968,6 +3438,10 @@
       return;
     }
     if (state.chatSending || state.backgroundRun) return;
+    // P050：AG03 已确认的字段映射自动附加（等效手写映射段；不覆盖用户已有的映射段）。
+    if (chatState.agentKey === "ag03" && state.ag03MappingConfirmed && state.ag03Mapping?.mapping && !/结果字段映射|字段映射/.test(prompt)) {
+      prompt += `\n\n结果字段映射：${formatMappingSegment(state.ag03Mapping.mapping)}`;
+    }
     let standaloneRequest = null;
     if (!state.project && chatState.agentKey === "ag03") {
       try { standaloneRequest = standaloneAg03Body(prompt); }
@@ -2992,7 +3466,11 @@
     appendChatMessage("user", prompt, "", attachments.length ? attachments : null); chatInput.value = ""; chatInput.style.height = "auto"; updateSendButtonState();
     try { await persistChatMessage("user", displayPrompt, null, attachments); } catch (_error) { showMessage("消息保存失败，请稍后重试。", true); }
     byId("task-prompt").value = prompt; byId("agent-selector").value = chatState.agentKey;
-    pendingAttachments = []; byId("attachment-input").value = ""; renderAttachmentChips();
+    pendingAttachments = []; byId("attachment-input").value = ""; renderAttachmentChips(); clearComposerDraft();
+    // P050：附件已随消息送出，映射提示随之收起（避免对下一批无关附件误用）。
+    state.ag03Mapping = null;
+    state.ag03MappingConfirmed = false;
+    renderMappingSuggestion();
     if (standaloneRequest) {
       standaloneRequest.chat_id = chatState.chatId;
       const body = await runAgentRequest("AG03 独立验证", "/api/projects/standalone-agent-runs/ag03", { method: "POST", body: JSON.stringify(standaloneRequest) });
@@ -3018,6 +3496,23 @@
     if (specialist) {
       body = await runSpecialistStream(prompt, attachments);
     } else {
+      // P049：跨 Agent 任务识别——命中其他 Agent 特征时给出切换确认，不做静默降级。
+      const crossAgent = detectCrossAgentTask(chatState.agentKey, prompt);
+      if (crossAgent) {
+        const decision = await confirmCrossAgentTask(crossAgent);
+        if (decision === "switch" && state.project) {
+          // 复用项目内"指定 Agent 运行"既有链路（自带渲染、落库与待确认卡片刷新）。
+          chatState.agentKey = crossAgent;
+          byId("agent-selector").value = crossAgent;
+          updateChatHeader();
+          await runProjectLinkedSpecialist(crossAgent, prompt);
+          state.chatSending = false; setSendLoading(false);
+          return;
+        }
+        if (decision === "switch" && !state.project) {
+          showMessage(`「${agentLabels[crossAgent] || crossAgent}」需要项目环境；当前为非项目对话，已按问答处理。`, true);
+        }
+      }
       body = await runAgentRequest("Spark Ultra", `/api/chat/chats/${encodeURIComponent(chatState.chatId)}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: prompt, context_refs: selectedContextRefs(), attachments, execution_target: target }) });
     }
     if (body) {

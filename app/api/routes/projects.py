@@ -126,6 +126,15 @@ class ResultFileMappingRequest(BaseModel):
         return normalized
 
 
+class DeprecateBatchRequest(BaseModel):
+    """P047：批量作废请求——一次调用仅产生一个项目版本。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    object_ids: list[str] = Field(min_length=1, max_length=100)
+    reason: str | None = Field(default=None, max_length=2000)
+
+
 class ResearchInsightRequest(BaseModel):
     """Page-only input for one explicit research-insight request."""
 
@@ -700,6 +709,51 @@ def create_projects_router() -> APIRouter:
         if context is None:
             return _error_response([_project_not_found_error()], status_code=404)
         return context.model_dump(mode="json")
+
+    @router.post("/{project_id}/objects/deprecate-batch", response_model=None)
+    def deprecate_project_objects_batch(project_id: ProjectId, body: DeprecateBatchRequest, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:
+        """P047：批量作废——仅写一条 VersionRecord、项目版本仅 +1；已作废项幂等跳过。"""
+        user: User | None = getattr(request.state, "current_user", None)
+        project = session.get(Project, project_id)
+        if project is None or (request.app.state.auth_required and (user is None or project.owner_user_id != user.id)):
+            return _error_response([_project_not_found_error()], status_code=404)
+        try:
+            result = ProjectMemoryRepository(session).deprecate_objects_batch(
+                project_id,
+                body.object_ids,
+                deprecated_by=user.username if user is not None else "用户",
+                reason=body.reason,
+            )
+        except ObjectNotFoundError as exc:
+            session.rollback()
+            return _error_response(
+                [
+                    ErrorItem(
+                        error_code=ErrorCode.OBJECT_NOT_FOUND,
+                        message=str(exc),
+                        field=None,
+                        recoverable=True,
+                        suggested_action="刷新 ProjectMemory 后重试。",
+                    )
+                ],
+                status_code=404,
+            )
+        except ValueError as exc:
+            session.rollback()
+            return _error_response(
+                [
+                    ErrorItem(
+                        error_code=ErrorCode.INVALID_REQUEST,
+                        message=str(exc),
+                        field=None,
+                        recoverable=True,
+                        suggested_action="刷新页面后重试。",
+                    )
+                ],
+                status_code=422,
+            )
+        session.commit()
+        return result
 
     @router.post("/{project_id}/objects/{object_id}/deprecate", response_model=None)
     def deprecate_project_object(project_id: ProjectId, object_id: str, request: Request, session: Session = Depends(get_database_session)) -> JSONResponse | dict:

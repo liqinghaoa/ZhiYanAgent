@@ -3,6 +3,11 @@
 渲染规则集中在模块级的两个映射表与若干纯函数里（正文类 → 章节、附表类 → 附表），
 后续扩展 Word/PDF 导出时复用同一份结构化遍历即可。引用 ID（evidence_ids、
 source_object_ids、FILE-*）在正文中原样保留，这是"可追溯导出"的验收要求。
+
+P029 契约约定（2026-09-13 固化）：`artifacts[*].content` 为自由文本正文，
+`structured_data` 为结构化正文——两者任一非空即视为有正文；`content` 为空时
+以 `structured_data` 的可读渲染兜底（`_render_content_block`），消费方不得
+假定 content 恒非空（AG02 等工作流可能仅填充 structured_data）。
 """
 
 from __future__ import annotations

@@ -118,3 +118,38 @@
 .artifact-raw-json summary{cursor:pointer;font-size:11px;color:#667085}
 .artifact-raw-json-code{margin:6px 0 4px;padding:10px;border-radius:8px;background:#f6f8fa;border:1px solid #e2e5e9;font-size:11px;max-height:260px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}
 .artifact-json-copy{margin-bottom:6px;padding:2px 8px;font-size:10px;border-radius:5px;border:1px solid #d0d5dd;background:#fff;color:#475569;cursor:pointer}
+
+/* P048：消息气泡 Markdown 表格 / 引用块 / 4-6 级标题 */
+.typed-content h4,.typed-content h5,.typed-content h6{color:#111;line-height:1.35;margin:14px 0 10px;font-weight:650}
+.typed-content h4{font-size:15px}
+.typed-content h5{font-size:14px}
+.typed-content h6{font-size:13px;color:#475569}
+.typed-content table{width:100%;border-collapse:collapse;margin:0 0 14px;font-size:13px;background:#fff;border:1px solid #e2e5e9}
+.typed-content th,.typed-content td{border:1px solid #e2e5e9;padding:6px 9px;text-align:left;vertical-align:top}
+.typed-content th{background:#f8fafc;color:#475569;font-weight:600}
+.typed-content blockquote{margin:0 0 14px;padding:6px 12px;border-left:3px solid #d0d5dd;color:#475569;background:#fafbfc}
+
+/* P045：历史版本审计折叠 + P047 批量作废按钮 */
+.memory-version-raw{margin-top:6px}
+.memory-version-raw summary{cursor:pointer;font-size:11px;color:#8a8a8a}
+.memory-version-raw small{display:block;margin-top:4px;font-size:11px;color:#667085;word-break:break-all}
+.memory-bulk-actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+.memory-bulk-deprecate{border:1px solid #f4b3b3;background:#fff;color:#b42318;border-radius:7px;padding:6px 10px;font-size:12px;cursor:pointer}
+.memory-bulk-deprecate:disabled{border-color:#e4e7ec;color:#98a2b3;cursor:not-allowed}
+.memory-bulk-deprecate:hover:not(:disabled){background:#fff5f5}
+
+/* P043：附件草稿态——上传中/失败样式与映射推断提示条 */
+.attachment-chip-failed{background:#fef2f2;color:#b42318;border:1px solid #f4b3b3}
+.mapping-suggestion{margin:6px 0 0;padding:7px 10px;border:1px solid #c7d7f5;border-radius:8px;background:#f0f6ff;font-size:12px;color:#1d4ed8;line-height:1.5}
+.mapping-suggestion .mapping-actions{display:flex;gap:6px;margin-top:5px}
+.mapping-suggestion button{border:1px solid #c7d7f5;background:#fff;color:#1d4ed8;border-radius:6px;padding:3px 9px;font-size:11px;cursor:pointer}
+.mapping-suggestion button:hover{background:#e8f2ff}
+.mapping-suggestion.failed{border-color:#f4d9a8;background:#fff7e6;color:#b25e09}
+
+/* P049：跨 Agent 切换确认弹窗 */
+.cross-agent-panel{max-width:480px}
+.cross-agent-panel h2{margin:0 0 10px;font-size:16px}
+.cross-agent-panel p{margin:0 0 8px;font-size:13px;color:#475569;line-height:1.6}
+.cross-agent-actions{display:flex;gap:8px;margin-top:14px}
+.cross-agent-actions button{border:0;border-radius:8px;padding:8px 14px;background:#111;color:#fff;cursor:pointer;font-size:13px}
+.cross-agent-actions .secondary-button{background:#eee;color:#444}

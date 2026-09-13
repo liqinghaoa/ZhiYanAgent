@@ -55,6 +55,74 @@ DEFAULT_PRIVACY = {
     "blocked_fields": [],
 }
 
+# P044：ProjectMemory 集合中文名（"已确认知识"列表可读化）。
+MEMORY_COLLECTION_LABELS = {
+    "candidate_innovations": "候选创新",
+    "research_questions": "研究问题",
+    "hypotheses": "研究假设",
+    "experiment_plans": "实验方案",
+    "evaluation_metrics": "评价指标",
+    "results": "结果记录",
+    "conclusions": "结论",
+    "academic_materials": "学术材料",
+}
+
+# P045：版本变更类型 / 来源 Agent / 项目资料字段的中文名。
+VERSION_CHANGE_TYPE_LABELS = {
+    "append_batch": "批量确认建议",
+    "update_project_profile": "更新项目资料",
+    "deprecate_object": "作废对象",
+    "deprecate_batch": "批量作废对象",
+    "confirm_pending_update": "确认建议",
+    "update_project": "更新项目",
+    "create_project": "创建项目",
+}
+
+SOURCE_AGENT_LABELS = {
+    "AG01_ResearchInsight": "AG01 研究洞察",
+    "AG02_ExperimentDesign": "AG02 实验设计",
+    "AG03_ResultValidation": "AG03 结果验证",
+    "AG04_AcademicOutput": "AG04 学术产出",
+    "AG00_ZhiYan_Main": "AG00 智研主控",
+    "用户": "用户",
+}
+
+PROJECT_FIELD_LABELS = {
+    "research_topic": "研究主题",
+    "research_background": "研究背景",
+    "research_objective": "研究目标",
+    "research_constraints": "研究约束",
+    "name": "项目名称",
+    "description": "项目描述",
+}
+
+# P044：对象内容摘要的字段优先级（取第一个非空字符串）。
+_MEMORY_SUMMARY_FIELDS = (
+    "display_label", "title", "proposal", "statement", "claim", "question", "name", "display_name", "summary",
+)
+
+
+def _memory_object_summary(object_json: Any, limit: int = 60) -> str:
+    """P044：按优先级从 object_json 抽取内容摘要并截断（不暴露原始 JSON 结构）。"""
+    if not isinstance(object_json, dict):
+        return ""
+    for key in _MEMORY_SUMMARY_FIELDS:
+        value = object_json.get(key)
+        if isinstance(value, str) and value.strip():
+            text = " ".join(value.split())
+            return text if len(text) <= limit else text[: limit - 1] + "…"
+    return ""
+
+
+def _version_change_type_label(change_type: str) -> str:
+    """P045：变更类型中文化；append_<collection> 动态拼集合名，未知值回退原文。"""
+    if change_type in VERSION_CHANGE_TYPE_LABELS:
+        return VERSION_CHANGE_TYPE_LABELS[change_type]
+    if change_type.startswith("append_"):
+        collection = change_type[len("append_"):]
+        return f"确认建议（{MEMORY_COLLECTION_LABELS.get(collection, collection)}）"
+    return change_type or "未知变更"
+
 
 def _bounded_display_list(
     value: Any,
@@ -995,7 +1063,13 @@ class ProjectMemoryRepository:
             .order_by(ProjectObject.created_at.asc(), ProjectObject.object_id.asc())
         )
         for record in self._session.scalars(statement):
-            items.append({"ref": record.object_id, "kind": record.object_collection, "label": f"{record.object_collection} · {record.object_id}", "detail": f"来源：{record.source_agent or '用户'}｜版本：{record.object_version}", "status": record.confirmation_status})
+            # P044：label 从"英文集合名 · 裸 ID"改为"中文集合名：内容摘要"，ID 移入 detail 尾部保留可溯源；
+            # ref 必须保持 object_id（勾选/引用/作废链路依赖）。
+            collection_label = MEMORY_COLLECTION_LABELS.get(record.object_collection, record.object_collection)
+            summary = _memory_object_summary(record.object_json)
+            label = f"{collection_label}：{summary}" if summary else collection_label
+            detail = f"来源：{record.source_agent or '用户'}｜版本：{record.object_version}｜ID：{record.object_id}"
+            items.append({"ref": record.object_id, "kind": record.object_collection, "label": label, "detail": detail, "status": record.confirmation_status})
         return items
 
     def deprecate_object(
@@ -1077,6 +1151,84 @@ class ProjectMemoryRepository:
             "already_deprecated": False,
         }
 
+    def deprecate_objects_batch(
+        self,
+        project_id: str,
+        object_ids: Sequence[str],
+        deprecated_by: str,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """P047：批量作废——仅写一条 VersionRecord 并使项目版本 +1（与批量确认粒度对齐）。
+
+        已作废或不存在的对象计入 skipped；全部项都已作废时不写版本、不递增（幂等）。
+        """
+        project = self._require_project(project_id)
+        unique_ids = list(dict.fromkeys(str(item) for item in object_ids if str(item).strip()))
+        if not unique_ids:
+            return {"deprecated": [], "skipped": [], "project_version": project.project_version}
+        records = list(
+            self._session.scalars(
+                select(ProjectObject).where(
+                    ProjectObject.project_id == project_id,
+                    ProjectObject.object_id.in_(unique_ids),
+                    ProjectObject.object_collection != "version_history",
+                )
+            )
+        )
+        by_id = {record.object_id: record for record in records}
+        deprecated_ids: list[str] = []
+        skipped_ids: list[str] = []
+        deprecated_at = utc_now()
+        for object_id in unique_ids:
+            record = by_id.get(object_id)
+            if record is None or record.object_status == "deprecated":
+                skipped_ids.append(object_id)
+                continue
+            record.object_status = "deprecated"
+            record.object_json = {**record.object_json, "object_status": "deprecated"}
+            record.updated_at = deprecated_at
+            deprecated_ids.append(object_id)
+        if not deprecated_ids:
+            # 幂等：全部已作废时不产生新版本。
+            return {"deprecated": [], "skipped": skipped_ids, "project_version": project.project_version, "already_deprecated": True}
+        previous_project_version = project.project_version
+        next_project_version = previous_project_version + 1
+        version_record_id = generate_version_record_id()
+        version_record_json = {
+            "version_record_id": version_record_id,
+            "project_version": next_project_version,
+            "previous_project_version": previous_project_version,
+            "change_type": "deprecate_object",
+            "changed_object_ids": deprecated_ids,
+            "change_summary": reason or f"用户批量作废 {len(deprecated_ids)} 个已确认知识对象",
+            "change_reason": "用户在 ProjectMemory 中批量作废对象，可引用列表同步移除",
+            "changed_by": deprecated_by,
+            "source_agent": "用户",
+            "confirmation_status": "user_confirmed",
+            "created_at": deprecated_at.isoformat(),
+        }
+        version_record = ProjectObject(
+            object_id=version_record_id,
+            project_id=project_id,
+            object_collection="version_history",
+            object_type="VersionRecord",
+            object_status="user_confirmed",
+            confirmation_status="user_confirmed",
+            content_nature=None,
+            source_agent="用户",
+            source_agent_version=None,
+            schema_version="1.0.0",
+            object_version=1,
+            object_json=version_record_json,
+            created_at=deprecated_at,
+            updated_at=deprecated_at,
+        )
+        project.project_version = next_project_version
+        project.updated_at = deprecated_at
+        self._session.add(version_record)
+        self._session.flush()
+        return {"deprecated": deprecated_ids, "skipped": skipped_ids, "project_version": next_project_version, "already_deprecated": False}
+
     def list_version_history_items(self, project_id: str, user_id: int) -> list[dict[str, Any]] | None:
         """Return safe, read-only audit entries for one owned project."""
         owner_filter = Project.owner_user_id.is_(None) if user_id <= 0 else Project.owner_user_id == user_id
@@ -1094,20 +1246,51 @@ class ProjectMemoryRepository:
         items: list[dict[str, Any]] = []
         for record in self._session.scalars(statement):
             version = VersionRecord.model_validate(record.object_json)
+            changed_ids = list(version.changed_object_ids)
             items.append(
                 {
                     "version_record_id": version.version_record_id,
                     "project_version": version.project_version,
                     "previous_project_version": version.previous_project_version,
                     "change_type": version.change_type,
+                    # P045：可读化字段——变更类型 / 受影响对象 / 来源 Agent 的中文标签（原始值同步保留供审计）。
+                    "change_type_label": _version_change_type_label(version.change_type),
+                    "changed_object_labels": self._changed_object_labels(project_id, changed_ids),
+                    "source_agent_label": SOURCE_AGENT_LABELS.get(version.source_agent, version.source_agent or "用户"),
                     "change_summary": version.change_summary,
                     "change_reason": version.change_reason,
-                    "changed_object_ids": list(version.changed_object_ids),
+                    "changed_object_ids": changed_ids,
                     "source_agent": version.source_agent,
                     "created_at": version.created_at.isoformat(),
                 }
             )
         return items
+
+    def _changed_object_labels(self, project_id: str, object_ids: Sequence[str]) -> str:
+        """P045：把裸对象 ID 聚合为"候选创新 ×2、研究问题 ×1"式摘要（附各条摘要首 20 字）。"""
+        if not object_ids:
+            return ""
+        records = list(
+            self._session.scalars(
+                select(ProjectObject).where(
+                    ProjectObject.project_id == project_id,
+                    ProjectObject.object_id.in_(list(object_ids)),
+                )
+            )
+        )
+        by_id = {record.object_id: record for record in records}
+        grouped: dict[str, list[str]] = {}
+        for object_id in object_ids:
+            record = by_id.get(object_id)
+            collection = record.object_collection if record is not None else "未知类型"
+            label = MEMORY_COLLECTION_LABELS.get(collection, collection)
+            snippet = _memory_object_summary(record.object_json, limit=20) if record is not None else ""
+            grouped.setdefault(label, []).append(snippet)
+        parts: list[str] = []
+        for label, snippets in grouped.items():
+            detail = "、".join(item for item in snippets if item)
+            parts.append(f"{label} ×{len(snippets)}" + (f"（{detail}）" if detail else ""))
+        return "、".join(parts)
 
     def get_context_snapshot(self, project_id: str, context_refs: Sequence[str] | None = None) -> ProjectContextSnapshot | None:
         """Return a safe context snapshot, optionally narrowed to confirmed object refs."""
@@ -1323,7 +1506,7 @@ class ProjectMemoryRepository:
             previous_project_version=previous_project_version,
             change_type="update_project_profile",
             changed_object_ids=[],
-            change_summary="更新项目研究信息字段：" + ", ".join(changed_fields),
+            change_summary="更新项目资料：" + "、".join(PROJECT_FIELD_LABELS.get(field, field) for field in changed_fields),
             change_reason="用户通过 AG00 补充项目基本研究信息",
             changed_by="AG00_Zhiyan_Main",
             source_agent="AG00_Zhiyan_Main",

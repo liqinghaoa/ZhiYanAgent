@@ -275,6 +275,17 @@ def _parse_result_mapping(value: str) -> dict[str, str]:
         "case": "case_id_column",
         "case_id": "case_id_column",
         "样本": "case_id_column",
+        # P030：可选列别名——demo_only / method_id 可经手写映射进入结构化结果。
+        # 注意键会先去空格再 casefold（"Demo Only"→"demoonly"），故保留无空格变体。
+        "demo_only": "demo_only_column",
+        "demoonly": "demo_only_column",
+        "demo": "demo_only_column",
+        "演示数据": "demo_only_column",
+        "演示标记": "demo_only_column",
+        "method_id": "method_id_column",
+        "methodid": "method_id_column",
+        "method": "method_id_column",
+        "方法": "method_id_column",
         "工作表": "sheet_name",
         "sheet": "sheet_name",
     }
