@@ -702,7 +702,14 @@ def create_chat_router() -> APIRouter:
             return JSONResponse(status_code=502, content={"error": "chat_request_failed"})
         return {"content": result["content"], "model": result["model"], "agent_key": body.agent_key}
 
-    # F2：产物导出。独立无前缀子路由，保持任务单约定的 /api/runs/{run_id}/export.md 路径。
+    # F2：产物导出已抽为独立工厂 create_runs_router()，由 main.py 无前缀直挂 app，
+    # 保持任务单约定的 /api/runs/{run_id}/export.md 路径。（P052：原先在带
+    # prefix="/api/chat" 的父 router 上 include，FastAPI 未正确挂载导致 404。）
+    return router
+
+
+def create_runs_router() -> APIRouter:
+    """P052：产物导出路由——无前缀，注册后路径即 /api/runs/{run_id}/export.md。"""
     runs_router = APIRouter(tags=["chat"], dependencies=[Depends(require_current_user)])
 
     @runs_router.get("/api/runs/{run_id}/export.md", response_model=None)
@@ -727,8 +734,7 @@ def create_chat_router() -> APIRouter:
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
-    router.include_router(runs_router)
-    return router
+    return runs_router
 
 
 def _chat_payload(chat: Any) -> dict[str, Any]:

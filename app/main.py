@@ -13,7 +13,7 @@ from app.api.routes.health import create_health_router
 from app.api.routes.auth import create_auth_router
 from app.api.routes.projects import create_projects_router
 from app.api.routes.web import create_web_router
-from app.api.routes.chat import create_chat_router
+from app.api.routes.chat import create_chat_router, create_runs_router
 from app.api.dependencies import (
     Ag01ClientLeaseFactory,
     DemoAgentClientLeaseFactory,
@@ -61,6 +61,7 @@ def create_app(
     application.include_router(create_projects_router())
     application.include_router(create_web_router())
     application.include_router(create_chat_router())
+    application.include_router(create_runs_router())  # P052：产物导出，无前缀直挂（/api/runs/{run_id}/export.md）
     application.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parent / "static")), name="static")
     return application
 
