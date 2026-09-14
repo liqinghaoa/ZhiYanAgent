@@ -1899,10 +1899,21 @@
     } else if (draftAttachments.length) {
       try {
         const body = await requestJson(`/api/projects/${encodeURIComponent(chatState.projectId)}/files`);
-        const available = new Set((body?.files || []).map((file) => file.file_id));
-        const valid = draftAttachments.filter((item) => available.has(item.file_id));
+        const fileMap = new Map((body?.files || []).map((file) => [file.file_id, file]));
+        const valid = draftAttachments.filter((item) => fileMap.has(item.file_id));
         const removedCount = draftAttachments.length - valid.length;
-        pendingAttachments = valid.map((item) => ({ file_id: item.file_id, name: item.name || item.file_id, mime_type: item.mime_type || "", parse_status: item.parse_status || "parsed" }));
+        // P058b：按 file_id 回填 parsed（表格解析数据）——旧草稿无 parsed，从文件接口重取，
+        // 否则 AG03 表格解析拿不到内容，恢复后重发仍 need_user_input。
+        pendingAttachments = valid.map((item) => {
+          const fileInfo = fileMap.get(item.file_id) || {};
+          return {
+            file_id: item.file_id,
+            name: item.name || fileInfo.file_name || item.file_id,
+            mime_type: item.mime_type || fileInfo.mime_type || "",
+            parse_status: fileInfo.parse_status || item.parse_status || "parsed",
+            parsed: fileInfo.parsed || item.parsed || null,
+          };
+        });
         if (removedCount > 0) showMessage(`部分附件已不可用，已移除 ${removedCount} 项。`, true);
       } catch (_error) {
         pendingAttachments = draftAttachments.map((item) => ({ file_id: item.file_id, name: item.name || item.file_id, mime_type: "", parse_status: "parsed" }));
