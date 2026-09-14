@@ -302,8 +302,40 @@ def _parse_result_mapping(value: str) -> dict[str, str]:
     return mapping
 
 
+def _infer_result_mapping_from_columns(columns: Any) -> dict[str, str] | None:
+    """P060：按同义词表从表头推断四列映射（与前端 P050 同表）；四列全命中才返回。"""
+    if not isinstance(columns, list) or not columns:
+        return None
+    aliases = {
+        "experiment_id_column": ("experiment_id", "exp_id", "experiment", "实验编号", "实验id", "实验"),
+        "metric_name_column": ("metric_id", "metric_name", "metric", "指标"),
+        "value_column": ("value", "数值", "score", "值"),
+        "case_id_column": ("case_id", "sample", "样本", "病例"),
+    }
+    normalized = {str(column).strip().casefold(): str(column) for column in columns}
+    mapping: dict[str, str] = {}
+    for target, synonyms in aliases.items():
+        hit = next((synonym for synonym in synonyms if synonym in normalized), None)
+        if hit is None:
+            return None
+        mapping[target] = normalized[hit]
+    return mapping
+
+
 def _apply_ag03_attachment_mapping(fields: dict[str, Any], attachments: list[Mapping[str, Any]]) -> None:
     mapping = fields.get("result_mapping")
+    if not isinstance(mapping, dict):
+        # P060：映射段缺失时按表头同义词自动推断（四列全命中才采用）——前端确认链路失效也能自愈。
+        for attachment in attachments:
+            parsed = attachment.get("parsed") if isinstance(attachment, Mapping) else None
+            tables = parsed.get("tables") if isinstance(parsed, dict) else None
+            columns = tables[0].get("columns") if isinstance(tables, list) and tables and isinstance(tables[0], dict) else None
+            if columns:
+                inferred = _infer_result_mapping_from_columns(columns)
+                if inferred:
+                    fields["result_mapping"] = inferred
+                    mapping = inferred
+                    break
     if not isinstance(mapping, dict):
         return
     for attachment in attachments:

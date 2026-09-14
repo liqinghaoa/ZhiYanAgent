@@ -3583,7 +3583,7 @@
     }
     if (state.chatSending || state.backgroundRun) return;
     // P050：AG03 已确认的字段映射自动附加（等效手写映射段；不覆盖用户已有的映射段）。
-    if (chatState.agentKey === "ag03" && state.ag03MappingConfirmed && state.ag03Mapping?.mapping && !/结果字段映射|字段映射/.test(prompt)) {
+    if (chatState.agentKey === "ag03" && state.ag03MappingConfirmed && state.ag03Mapping?.mapping && !/结果字段映射\s*[：:]/.test(prompt)) { // P060：仅匹配真实映射段（避免 demo_only 文案里的"字段映射"误触发）
       prompt += `\n\n结果字段映射：${formatMappingSegment(state.ag03Mapping.mapping)}`;
     }
     let standaloneRequest = null;
