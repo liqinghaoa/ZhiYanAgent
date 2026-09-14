@@ -1860,7 +1860,7 @@
           text: String(chatInput.value || ""),
           attachments: pendingAttachments
             .filter((item) => item && item.file_id)
-            .map((item) => ({ file_id: item.file_id, name: item.name || "", mime_type: item.mime_type || "", parse_status: item.parse_status || "parsed" })),
+            .map((item) => ({ file_id: item.file_id, name: item.name || "", mime_type: item.mime_type || "", parse_status: item.parse_status || "parsed", parsed: item.parsed || null })),
           context_refs: [...state.selectedContext],
           saved_at: new Date().toISOString(),
         };
@@ -1922,6 +1922,7 @@
       name: item.name || item.file_id,
       mime_type: item.mime_type || "",
       parse_status: item.parse_status || "parsed",
+      parsed: item.parsed || null, // P058：AG03 表格解析依赖 parsed（缺失会导致 need_user_input）
     }));
   }
 
