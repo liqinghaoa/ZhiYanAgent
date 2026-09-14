@@ -1261,8 +1261,8 @@
         const summary = document.createElement("p");
         summary.textContent = artifact.summary || "暂无摘要。";
         details.append(title, summary, readableArtifactContent(artifact));
-        renderTraceabilityRow(details, artifact); // F3：溯源徽标行（OBJ-* 可点击）
         section.append(details);
+        renderTraceabilityRow(section, artifact); // P056：溯源徽标行移到折叠外（OBJ-* 可点击，折叠时也可见）
       });
       container.append(section);
     });
@@ -2598,7 +2598,17 @@
       ].filter(Boolean).join("｜");
       const summary = document.createElement("p");
       summary.textContent = evidence.evidence_summary || "未提供证据摘要。";
-      details.append(title, citation, summary);
+      // P056：补来源元信息（FILE-* + 页码）与溯源徽章行——聊天卡片此前缺失，导致无法从证据直达溯源面板。
+      const meta = document.createElement("p");
+      meta.className = "chat-result-evidence-meta";
+      meta.textContent = [
+        evidence.file_id ? `文件：${evidence.file_id}` : "",
+        Number.isInteger(evidence.page) ? `页码：${evidence.page}` : "",
+        evidence.source_id ? `来源：${evidence.source_id}` : "",
+        evidence.verification_status ? `核验：${evidence.verification_status}` : "",
+      ].filter(Boolean).join("｜");
+      details.append(title, citation, summary, meta);
+      renderTraceabilityRow(details, evidence);
       return details;
     });
     appendGroup("警告", result.warnings, (warning) => {

@@ -172,3 +172,11 @@
 /* P055：顶部 toast 自动清除淡出 */
 .result-message{transition:opacity .3s ease,transform .3s ease}
 .result-message.toast-fading{opacity:0;transform:translateY(-4px)}
+
+/* P056：聊天卡片证据来源元信息行 */
+.chat-result-evidence-meta{margin:6px 0 0;font-size:11px;color:#667085}
+.traceability-row{margin-top:6px;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.traceability-label{font-size:11px;color:#667085}
+.evidence-badge{border:1px solid #c7d2fe;background:#eef2ff;color:#4338ca;border-radius:5px;padding:2px 7px;font-size:11px;cursor:pointer}
+.evidence-badge:hover{background:#e0e7ff}
+.evidence-badge.file{border-color:#e2e5e9;background:#f8fafc;color:#475569;cursor:default}
