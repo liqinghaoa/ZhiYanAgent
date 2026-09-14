@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import queue
 import threading
@@ -760,6 +761,31 @@ def _sse_frame(obj: dict[str, Any]) -> str:
     return "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n"
 
 
+def _extract_source_file_ids(context_refs_json: str | None) -> list[str]:
+    """P057：从运行请求的上下文引用中提取 FILE-* 标识（去重保序），供聊天卡片溯源徽章展示。"""
+    if not context_refs_json:
+        return []
+    try:
+        refs = json.loads(context_refs_json)
+    except (ValueError, TypeError):
+        return []
+    found: list[str] = []
+
+    def _walk(value: Any) -> None:
+        if isinstance(value, str):
+            if re.match(r"^FILE-[A-Za-z0-9-]{1,48}$", value) and value not in found:
+                found.append(value)
+        elif isinstance(value, list):
+            for item in value:
+                _walk(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                _walk(item)
+
+    _walk(refs)
+    return found
+
+
 def _agent_run_payload(run: Any) -> dict[str, Any]:
     return {
         "run_id": run.run_id,
@@ -775,6 +801,7 @@ def _agent_run_payload(run: Any) -> dict[str, Any]:
         "http_status": run.http_status,
         "request_id": run.request_id,
         "trace_id": run.trace_id,
+        "source_file_ids": _extract_source_file_ids(getattr(run, "context_refs_json", None)),
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "completed_at": run.completed_at.isoformat() if run.completed_at else None,
         "created_at": run.created_at.isoformat(),

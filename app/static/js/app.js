@@ -2564,6 +2564,27 @@
       exportRow.append(exportButton);
       panel.append(exportRow);
     }
+    // P057：从运行请求快照取来源 FILE-* 展示溯源徽章（数据贯通：agent_runs.context_refs_json）。
+    if (exportRunId && chatState.chatId) {
+      requestJson(`/api/chat/chats/${encodeURIComponent(chatState.chatId)}/runs/${encodeURIComponent(exportRunId)}`).then((runBody) => {
+        const fileIds = Array.isArray(runBody?.source_file_ids) ? runBody.source_file_ids : [];
+        if (!fileIds.length) return;
+        const row = document.createElement("div");
+        row.className = "traceability-row";
+        const label = document.createElement("span");
+        label.className = "traceability-label";
+        label.textContent = "来源文件：";
+        row.append(label);
+        fileIds.forEach((id) => {
+          const badge = document.createElement("span");
+          badge.className = "evidence-badge file";
+          badge.textContent = id;
+          badge.title = "本次运行引用的上传文件标识";
+          row.append(badge);
+        });
+        panel.append(row);
+      }).catch(() => null);
+    }
 
     const appendGroup = (heading, items, renderItem) => {
       if (!Array.isArray(items) || !items.length) return;
